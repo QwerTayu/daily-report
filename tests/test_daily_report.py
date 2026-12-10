@@ -128,6 +128,14 @@ class CardHtml(unittest.TestCase):
         self.assertNotIn("border-radius", card_rule)
         self.assertNotIn("background: transparent", out)
 
+    def test_chip_width_is_fixed(self):
+        # 2026-12-10: ラベルの幅が違い、本文の始まる位置が行ごとにずれた
+        import re
+        out = render_html(Card(day=date(2030, 1, 15), stats=stats.compute(worklog.parse(LOG))))
+        rule = re.search(r"\n\.done \.chip \{[^}]*\}", out)
+        self.assertIsNotNone(rule)
+        self.assertRegex(rule.group(0), r"[^-]width: \d+px")
+
     def test_render_without_optional_parts(self):
         s = stats.compute(worklog.parse(LOG.replace("commits: 42\n", "")))
         out = render_html(Card(day=date(2030, 1, 15), stats=s))

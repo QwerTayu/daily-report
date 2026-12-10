@@ -29,8 +29,8 @@ NO_KIND_COLOR = "#7f8a94"
 
 @dataclass
 class Summary:
-    label: str  # 分野のラベル（例: サークル・個人・業務委託）
-    text: str   # 1 行の要約（業務委託などは「3 件」のような件数だけ）
+    label: str  # 分野のラベル（例: サークル・個人）
+    text: str   # 1 行の要約（隠す分野は「3 件」のような件数だけ）
 
 
 @dataclass
@@ -150,6 +150,8 @@ body {{ width: 600px; font-family: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sa
 .done p.multi {{ align-items: flex-start; }}
 .chip {{ flex: none; font-size: 11px; padding: 1px 8px; border-radius: 999px; height: fit-content; background: var(--chip-bg); color: var(--chip-fg); font-weight: 500; }}
 .chip-extra {{ background: var(--extra-bg); color: var(--extra-fg); }}
+/* ラベルの幅をそろえ、本文の始まる位置を行ごとにそろえる */
+.done .chip {{ width: 76px; box-sizing: border-box; text-align: center; white-space: nowrap; }}
 .ls {{ display: grid; gap: 4px; min-width: 0; }}
 .haiku-cell {{ position: relative; width: 58px; }}
 .haiku-v {{ position: absolute; inset: 0; box-sizing: border-box; overflow: hidden; writing-mode: vertical-rl;
