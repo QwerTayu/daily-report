@@ -74,3 +74,7 @@ uv run --with playwright python -m daily_report card \
 ```sh
 python3 -m unittest discover -s tests
 ```
+
+## ライセンス
+
+MIT
