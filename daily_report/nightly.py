@@ -1,4 +1,4 @@
-"""夜のうちに、日報の材料（一句・背景・挿絵・外の行）を作って、材料のリポジトリに push する。
+"""夜のうちに、日報の材料（一句・背景・挿絵・外の行・したことの要約）とカードの画像を作って、材料のリポジトリに push する。
 
 常に動いているサーバーで、毎朝（例: 4:30）前の日の分を作る。朝の投稿は、ここで置いた材料を読む。
 
@@ -8,22 +8,30 @@
     DATA_REPO      材料のリポジトリ（工数のログ logs/ がある。ここに daily-report/<日付>/ を書いて push する）
     DIARY_DIR      その日の気分を拾う日記のフォルダ（<日付>.md）。なくてもよい
     DIARY_REPO     日記のリポジトリ（毎回 pull する）。なくてもよい
+                   一句には、DATA_REPO/dreams/<日付>.md（Claude のその日の振り返り）も、あれば渡す
     INCLUDE        ほかの env ファイルも読む（, で区切る。秘密の値を分けて置くため）
     CLAUDE_BIN     claude コマンド（既定 claude）。トークンは CLAUDE_CODE_OAUTH_TOKEN
+    HAIKU_MODEL    一句を詠むモデル（既定 sonnet）
+    HAIKU_RULES_FILE  一句で書いてよいこと・書かないことの決まり（テキスト。git に入れない）。
+                   なければ、名前も仕事の中身も入れない控えめな決まりにする
+    AREAS_FILE     分野の設定（JSON。git に入れない。形は summaries.py）。なければ、したことの欄は件数だけになる
     AGY_BIN        agy コマンド（既定 agy）。画像を作る
     EXTRA_<名前>_LABEL / EXTRA_<名前>_URL / EXTRA_<名前>_HEADERS
                    外から行を取る口。URL の {day} は日付に替える。HEADERS は「ヘッダー名=環境変数名」を , で区切る。
                    答えは {"lines": [...]} の JSON。lines だけを保存し、ほかの欄は保存しない
 
 置くもの（DATA_REPO/daily-report/<日付>/）:
-    haiku.json        {"text", "reading", "motif", "mood"}
+    haiku.json        {"text", "reading", "motif", "mood", "moment"}（moment は句の元にした一瞬。カードには出さない）
     background.jpg    淡い抽象画（作れなかった日はない）
     doodle.png        クレヨンのステッカー風の挿絵。まわりは透明（作れなかった日はない）
     extras/<名前>.json {"label", "lines"}
+    summaries.json    [{"label", "text"}]。したことの欄の、分野ごとの 1 行
+    card.png          朝に投稿するカード（Playwright が入っていないときは作らない）
 
 外に出すものの決まり:
-- 日記の中身は、一句を作るモデル（Claude）にだけ渡す。画像を作るモデルには、一句と、描くもの・色の言葉だけを渡す
+- 日記と振り返り（dreams）の中身は、一句を作るモデル（Claude）にだけ渡す。画像を作るモデルには、一句と、描くもの・色の言葉だけを渡す
 - 画像には文字を入れない。日記から人の名前や出来事をそのまま描かない
+- 隠す分野と、分野のわからない行は、要約・一句のモデルにも渡さず、したことの欄は件数だけにする（summaries.py）
 """
 
 from __future__ import annotations
@@ -40,11 +48,13 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from . import extras as extras_mod
 from . import haiku as haiku_check
-from . import worklog
+from . import stats, summaries, worklog
 
 JST = timezone(timedelta(hours=9))
 DIARY_CHARS = 20000
+DREAM_CHARS = 12000
 HAIKU_TRIES = 3
 
 
@@ -72,35 +82,56 @@ def log(msg: str) -> None:
 # ---------- 一句 ----------
 
 HAIKU_PROMPT = """あなたは、毎朝の日報のカードに載せる一句（五七五）を詠みます。
-材料は、前の日（{day}）の作業の記録と、その日の日記です。
+材料は、前の日（{day}）の作業の記録と、その日の日記と、Claude がその日の作業を振り返った文です。
 
-決まり:
-- 季語を 1 つ入れ、その日の作業の様子や気分がにじむ句にする。作業の中身をそのまま説明しない
-- 人の名前、団体や取引先の名前、仕事の具体的な中身は入れない（誰が読んでも困らない言葉にする）
-- 句は漢字かな交じり。読みは、ひらがなだけで、句ごとに半角の空白で区切る（5 音・7 音・5 音。字余りにしない）
-- motif: 句から、カードの右下に小さく描く「もの」を 1〜2 個選び、日本語で短く書く（例: 「ほどけかけた毛糸の玉と三日月」）。人の顔や文字は選ばない
-- mood: 背景の抽象画の色と気分を、日本語で短く書く（例: 「冬の朝のうすい水色と、ほのかな橙」）
+詠み方:
+- まず日記から、その日にしかない具体的な一瞬を 1 つ選ぶ（食べたもの、見たもの、聞いたこと、言ったこと、体の感じなど）。
+  日記がなければ、振り返りの文や作業の記録から選ぶ
+- その一瞬を、そのまま句の中心にする。気分や季節の情景でぼかさず、選んだものの名前や動きを言葉に残す
+- 季語は 1 つ入れる。選んだ一瞬に合うものにし、季語のための情景を足さない
+{rules}
+- 句は漢字かな交じりで、上五・中七・下五を全角の空白で区切る。読みは、ひらがなだけで、句ごとに半角の空白で区切る（5 音・7 音・5 音。字余りにしない）
+- moment: 選んだ一瞬を、日本語で短く書く（確かめるための欄で、カードには出さない）
+- motif: 句から、カードの右下に小さく描く「もの」を 1〜2 個選び、日本語で短く書く。人の顔や文字は選ばない
+- mood: 背景の抽象画の色と気分を、日本語で短く書く
 
 答えは、次の形の JSON だけを書く（ほかの文は書かない）:
-{{"text": "霜の夜　止まる送信　ほどく指", "reading": "しものよる とまるそうしん ほどくゆび", "motif": "...", "mood": "..."}}
+{{"moment": "...", "text": "...", "reading": "...", "motif": "...", "mood": "..."}}
 {retry}
 --- 作業の記録（1 行 1 件） ---
 {work}
 
 --- 日記（抜粋） ---
 {diary}
+
+--- その日の振り返り（Claude が書いたもの。抜粋） ---
+{dream}
 """
 
 
-def work_lines(log_path: Path) -> str:
+DEFAULT_RULES = "- 人の名前、団体や取引先の名前、仕事の具体的な中身は入れない（誰が読んでも困らない言葉にする）"
+
+
+def rules(env: dict[str, str]) -> str:
+    f = Path(env["HAIKU_RULES_FILE"]).expanduser() if env.get("HAIKU_RULES_FILE") else None
+    text = f.read_text(encoding="utf-8").strip() if f and f.is_file() else ""
+    return text or DEFAULT_RULES
+
+
+def areas(env: dict[str, str]) -> summaries.Areas:
+    return summaries.Areas.load(Path(env["AREAS_FILE"]).expanduser() if env.get("AREAS_FILE") else None)
+
+
+def work_lines(log_path: Path, area_conf: summaries.Areas) -> str:
     if not log_path.is_file():
         return "（記録なし）"
-    rows = [r for r in worklog.load(log_path).rows if not r.is_missing and not r.is_subagent]
+    # 隠す分野と分野のわからない行は、モデルに渡さない（したことの要約と同じ決まり）
+    rows = [r for _, r in summaries.shown_rows(worklog.load(log_path), area_conf)]
     return "\n".join(f"- [{r.cells.get('区分') or '-'}] {r.content}" for r in rows) or "（記録なし）"
 
 
-def ask_claude(env: dict[str, str], prompt: str) -> str:
-    cmd = [env.get("CLAUDE_BIN", "claude"), "-p", "--model", "haiku", "--output-format", "text"]
+def ask_claude(env: dict[str, str], prompt: str, model: str = "haiku") -> str:
+    cmd = [env.get("CLAUDE_BIN", "claude"), "-p", "--model", model, "--output-format", "text"]
     r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=300,
                        env={**os.environ, **{k: v for k, v in env.items() if k == "CLAUDE_CODE_OAUTH_TOKEN"}})
     if r.returncode != 0:
@@ -115,25 +146,33 @@ def parse_json(text: str) -> dict:
     return json.loads(m.group(0))
 
 
+def norm_text(text: str) -> str:
+    """句の区切りを全角の空白にそろえる（カードの縦書きで、句の間を空けるため）。"""
+    return "\u3000".join(x for x in re.split(r"[\s/／]+", text.strip()) if x)
+
+
 def make_haiku(env: dict[str, str], day: date, data: Path) -> dict:
     diary = ""
     if env.get("DIARY_DIR"):
         f = Path(env["DIARY_DIR"]).expanduser() / f"{day}.md"
         if f.is_file():
             diary = f.read_text(encoding="utf-8")[:DIARY_CHARS]
+    dream_file = data / "dreams" / f"{day}.md"
+    dream = dream_file.read_text(encoding="utf-8")[:DREAM_CHARS] if dream_file.is_file() else ""
     retry = ""
     for i in range(HAIKU_TRIES):
-        prompt = HAIKU_PROMPT.format(day=day, work=work_lines(data / "logs" / f"{day}.md"),
-                                     diary=diary or "（なし）", retry=retry)
+        prompt = HAIKU_PROMPT.format(day=day, work=work_lines(data / "logs" / f"{day}.md", areas(env)), rules=rules(env),
+                                     diary=diary or "（なし）", dream=dream or "（なし）", retry=retry)
         try:
-            h = parse_json(ask_claude(env, prompt))
+            h = parse_json(ask_claude(env, prompt, model=env.get("HAIKU_MODEL", "sonnet")))
             ok, counts = haiku_check.check(h.get("reading", ""))
         except (ValueError, json.JSONDecodeError) as e:
             retry = f"\n前の答えは JSON として読めなかった（{e}）。JSON だけを書く。\n"
             continue
         if ok and all(h.get(k) for k in ("text", "motif", "mood")):
-            log(f"一句: {h['text']}（{i + 1} 回目）")
-            return {k: h[k] for k in ("text", "reading", "motif", "mood")}
+            h["text"] = norm_text(h["text"])
+            log(f"一句: {h['text']}（{i + 1} 回目。一瞬: {h.get('moment', '')}）")
+            return {k: h[k] for k in ("text", "reading", "motif", "mood") if k in h} | {"moment": h.get("moment", "")}
         retry = (f"\n前の句「{h.get('text')}」は、読みが {'-'.join(map(str, counts))} 音で五七五でなかった"
                  "（または欄が足りない）。詠み直す。\n")
     raise RuntimeError(f"{HAIKU_TRIES} 回詠んでも五七五にならなかった")
@@ -223,6 +262,67 @@ def fetch_extras(env: dict[str, str], day: date) -> dict[str, dict]:
     return out
 
 
+# ---------- したこと・カード ----------
+
+SUMMARY_TRIES = 2
+
+
+def make_summaries(env: dict[str, str], day: date, log_path: Path) -> list[dict]:
+    """分野ごとの要約を Sonnet に書かせる。書けなかった分野は件数にする。"""
+    if not log_path.is_file():
+        return []
+    p = summaries.plan(worklog.load(log_path), areas(env))
+    written: dict[str, str] = {}
+    want = {p.areas.label(a) for a in p.shown}
+    retry = ""
+    for _ in range(SUMMARY_TRIES if want else 0):
+        try:
+            got = parse_json(ask_claude(env, summaries.prompt(day.isoformat(), p, retry), model="sonnet"))
+        except (ValueError, json.JSONDecodeError, RuntimeError) as e:
+            retry = f"\n前の答えは JSON として読めなかった（{e}）。JSON だけを書く。\n"
+            continue
+        written = {k: str(v).strip() for k, v in got.items() if k in want and str(v).strip()}
+        long = sorted(k for k, v in written.items() if len(v) > summaries.MAX_CHARS)
+        if set(written) == want and not long:
+            break
+        retry = "".join([
+            f"\n前の答えには、{'・'.join(sorted(want - set(written)))} のキーがなかった。全部の分野を書く。"
+            if want - set(written) else "",
+            f"\n前の答えの {'・'.join(long)} は長すぎた（{summaries.MAX_CHARS} 文字を超えた）。"
+            f"大きな作業 2〜3 個に絞って短く書く。" if long else "",
+        ]) + "\n"
+    if want - set(written):
+        log(f"要約を書けなかった分野は件数にする: {'・'.join(sorted(want - set(written)))}")
+    return [{"label": s.label, "text": s.text} for s in summaries.build(p, written)]
+
+
+def make_card(day: date, log_path: Path, out: Path) -> Path:
+    from .card import Card, Summary, render_html
+    from .render import to_png
+
+    def opt(name: str) -> Path | None:
+        return out / name if (out / name).is_file() else None
+
+    sums = []
+    if (out / "summaries.json").is_file():
+        sums = [Summary(x["label"], x["text"]) for x in json.loads((out / "summaries.json").read_text(encoding="utf-8"))]
+    text = ""
+    if (out / "haiku.json").is_file():
+        h = json.loads((out / "haiku.json").read_text(encoding="utf-8"))
+        if haiku_check.check(h.get("reading", ""))[0]:
+            text = h["text"]
+    card = Card(day=day, stats=stats.compute(worklog.load(log_path)), summaries=sums,
+                extras=extras_mod.load_dir(out / "extras"), haiku=text,
+                background=opt("background.jpg"), doodle=opt("doodle.png"))
+    html = out / ".card.html"  # 画像は HTML に埋め込む。この HTML は消して、コミットしない
+    html.write_text(render_html(card), encoding="utf-8")
+    try:
+        to_png(html, out / "card.png")
+    finally:
+        html.unlink(missing_ok=True)
+    return out / "card.png"
+
+
 # ---------- 全体 ----------
 
 def git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -263,6 +363,22 @@ def run(env: dict[str, str], day: date, push: bool) -> int:
         (out / "extras" / f"{name}.json").write_text(json.dumps(ex_data, ensure_ascii=False, indent=2) + "\n",
                                                     encoding="utf-8")
         log(f"外の行 {name}: {len(ex_data['lines'])} 行")
+
+    log_path = data / "logs" / f"{day}.md"
+    try:
+        sums = make_summaries(env, day, log_path)
+        (out / "summaries.json").write_text(json.dumps(sums, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        log(f"したこと: {len(sums)} 行")
+    except Exception as e:  # noqa: BLE001
+        problems.append(f"したこと: {e}")
+
+    if log_path.is_file():
+        try:
+            log(f"カード: {make_card(day, log_path, out).name}")
+        except Exception as e:  # noqa: BLE001
+            problems.append(f"カード: {e}")
+    else:
+        problems.append("カード: その日のログがない")
 
     for p in problems:
         log(f"作れなかった: {p}")

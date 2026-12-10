@@ -5,7 +5,10 @@ import unittest
 from pathlib import Path
 
 from daily_report import nightly
+from daily_report import summaries
 from tests.test_daily_report import LOG
+
+HOME = summaries.Areas(order=["home"], labels={"home": "個人"})
 
 
 class Env(unittest.TestCase):
@@ -27,11 +30,12 @@ class Parse(unittest.TestCase):
     def test_work_lines_skips_subagents_and_missing(self):
         with tempfile.TemporaryDirectory() as td:
             f = Path(td) / "2030-01-15.md"
-            f.write_text(LOG, encoding="utf-8")
-            got = nightly.work_lines(f).splitlines()
+            f.write_text(LOG.replace("commits: 42\n", "commits: 42\nrepo_areas: {alpha: home, beta: home, gamma: home}\n"),
+                         encoding="utf-8")
+            got = nightly.work_lines(f, HOME).splitlines()
         self.assertEqual(got[0], "- [実装] ログインの画面を作った")
-        self.assertEqual(len(got), 3)  # 依頼 2・agy 1。サブエージェントと記録漏れは入れない
-        self.assertEqual(nightly.work_lines(Path("/nonexistent.md")), "（記録なし）")
+        self.assertEqual(len(got), 2)  # 依頼 2。サブエージェント・記録漏れ・agy の会話の行は入れない
+        self.assertEqual(nightly.work_lines(Path("/nonexistent.md"), HOME), "（記録なし）")
 
 
 class Sticker(unittest.TestCase):
@@ -54,6 +58,41 @@ class Sticker(unittest.TestCase):
             self.assertEqual(out.size, (61, 61))                # 外側の白を切り落とした
             self.assertEqual(out.getpixel((0, 0))[3], 0)        # 角は透明
             self.assertEqual(out.getpixel((10, 30))[3], 255)    # 縁取りの内側の白は残る
+
+
+
+class HaikuText(unittest.TestCase):
+    def test_norm_text(self):
+        # 2026-12-10: 見本の句を消したら、区切りが「／」や空白なしで返ってきた
+        self.assertEqual(nightly.norm_text("木枯らしや／コーヒーの湯気／傘を閉じ"), "木枯らしや　コーヒーの湯気　傘を閉じ")
+        self.assertEqual(nightly.norm_text("冬の夜半 消えてたボタン  また灯る"), "冬の夜半　消えてたボタン　また灯る")
+        self.assertEqual(nightly.norm_text("冬日和　ベンチに包み　箸を割る"), "冬日和　ベンチに包み　箸を割る")
+
+
+
+class WorkLinesHidden(unittest.TestCase):
+    def test_hidden_rows_are_not_passed(self):
+        from tests.test_summaries import AREAS
+        from tests.test_summaries import LOG as SLOG
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "2030-01-15.md"
+            f.write_text(SLOG, encoding="utf-8")
+            got = nightly.work_lines(f, AREAS)
+        self.assertIn("画面を作った", got)
+        for secret in ("取引先の機能", "またがった作業", "知らないリポジトリ", "知らない分野"):
+            self.assertNotIn(secret, got)
+
+
+
+class Rules(unittest.TestCase):
+    def test_default_and_file(self):
+        self.assertEqual(nightly.rules({}), nightly.DEFAULT_RULES)
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "rules.txt"
+            f.write_text("- 名前を入れてよい\n", encoding="utf-8")
+            self.assertEqual(nightly.rules({"HAIKU_RULES_FILE": str(f)}), "- 名前を入れてよい")
+            self.assertIn("- 名前を入れてよい", nightly.HAIKU_PROMPT.format(
+                day="x", work="", diary="", dream="", retry="", rules=nightly.rules({"HAIKU_RULES_FILE": str(f)})))
 
 
 if __name__ == "__main__":
