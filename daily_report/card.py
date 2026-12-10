@@ -156,6 +156,7 @@ body {{ width: 600px; font-family: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sa
   font-family: "Zen Old Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif; font-size: 22px; letter-spacing: .3em;
   background: var(--surf); border-radius: 10px; padding: 18px 0; display: flex; align-items: center; line-height: 1; white-space: nowrap; }}
 .has-doodle .haiku-v {{ bottom: 112px; }}
+.has-doodle .done {{ padding-right: 56px; }}  /* 挿絵が文字に重ならないように、右を空ける */
 .card > .doodle {{ position: absolute; right: 10px; bottom: 8px; width: 124px; height: 124px; object-fit: contain; }}
 .card > .doodle-white {{ mix-blend-mode: multiply; }}
 </style>
