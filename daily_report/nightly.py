@@ -204,7 +204,8 @@ def fetch_extras(env: dict[str, str], day: date) -> dict[str, dict]:
     names = sorted({m.group(1) for k in env if (m := re.match(r"EXTRA_([A-Z0-9]+)_URL$", k))})
     for name in names:
         url = env[f"EXTRA_{name}_URL"].replace("{day}", day.isoformat())
-        headers = {}
+        # Python の既定の User-Agent は、Cloudflare などに機械と見なされて断られることがある
+        headers = {"User-Agent": "daily-report/0.1"}
         for pair in filter(None, env.get(f"EXTRA_{name}_HEADERS", "").split(",")):
             h, _, var = pair.partition("=")
             headers[h.strip()] = env.get(var.strip(), "")
