@@ -7,7 +7,7 @@
     python -m daily_report check-haiku --reading "しものよる とまるそうしん ほどくゆび"
         読みが五七五かを見る。外れていたら終了コード 3。
     python -m daily_report card --log ... [--summaries s.json] [--haiku h.json] [--extras DIR]
-                                [--background IMG] --html out.html [--png out.png]
+                                [--background IMG] [--doodle IMG] --html out.html [--png out.png]
         カードを作る。summaries は [{"label": "...", "text": "..."}]、haiku は {"text": "...", "reading": "..."}。
 """
 
@@ -63,7 +63,8 @@ def cmd_card(a):
         text = h["text"]
     card = Card(day=_day_of(log_path), stats=st, summaries=summaries,
                 extras=extras.load_dir(Path(a.extras)) if a.extras else [],
-                haiku=text, background=Path(a.background) if a.background else None)
+                haiku=text, background=Path(a.background) if a.background else None,
+                doodle=Path(a.doodle) if a.doodle else None)
     out = Path(a.html)
     out.write_text(render_html(card), encoding="utf-8")
     print(f"HTML: {out}")
@@ -87,6 +88,7 @@ def main():
     x.add_argument("--haiku")
     x.add_argument("--extras")
     x.add_argument("--background")
+    x.add_argument("--doodle", help="右下に重ねる挿絵（白地の画像）")
     x.add_argument("--html", required=True)
     x.add_argument("--png")
     a = p.parse_args()

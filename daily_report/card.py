@@ -7,6 +7,7 @@
 - したことの欄（分野ごとの 1 行の要約と、外から足した行）
 - 右の縦書きの欄に一句（数字のタイルの右から、カードのいちばん下まで）
 - 背景の画像があれば、透明度 50% で敷く
+- 挿絵（白地の手描きの絵）があれば、右下に重ねる。白い所は透けるように掛け合わせる
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ class Card:
     extras: list[Extra] = field(default_factory=list)
     haiku: str = ""
     background: Path | None = None
+    doodle: Path | None = None
 
 
 def _e(s: object) -> str:
@@ -61,13 +63,16 @@ def _duration_html(minutes: int | None) -> str:
     return f"{_e(h)}<em>h</em>{_e(rest[:-3])}<em>min</em>"
 
 
+def _data_uri(path: Path) -> str:
+    mime = mimetypes.guess_type(path.name)[0] or "image/jpeg"
+    return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"
+
+
 def _background_css(path: Path | None) -> str:
     if not path or not path.is_file():
         return ""
-    mime = mimetypes.guess_type(path.name)[0] or "image/jpeg"
-    data = base64.b64encode(path.read_bytes()).decode()
     return (f'.card::before {{ content: ""; position: absolute; inset: 0; border-radius: inherit; '
-            f'background: url("data:{mime};base64,{data}") center / cover; opacity: .5; }}')
+            f'background: url("{_data_uri(path)}") center / cover; opacity: .5; }}')
 
 
 def render_html(card: Card) -> str:
@@ -95,10 +100,15 @@ def render_html(card: Card) -> str:
     done = f'<div class="done">{"".join(done_rows)}</div>' if done_rows else ""
     haiku = (f'<div class="haiku-cell"><div class="haiku-v">{_e(card.haiku)}</div></div>'
              if card.haiku else "")
+    doodle = ""
+    if card.doodle and card.doodle.is_file():
+        doodle = f'<img class="doodle" alt="" src="{_data_uri(card.doodle)}">'
     day = card.day
     title = f"{day.isoformat()}（{WEEKDAYS[day.weekday()]}）"
     return TEMPLATE.format(bg=_background_css(card.background), title=_e(title), tiles=tiles,
-                           kinds=kinds, done=done, haiku=haiku, cols="minmax(0, 1fr) auto" if haiku else "1fr")
+                           kinds=kinds, done=done, haiku=haiku, doodle=doodle,
+                           card_class="card has-doodle" if doodle else "card",
+                           cols="minmax(0, 1fr) auto" if haiku else "1fr")
 
 
 TEMPLATE = """<!doctype html>
@@ -143,10 +153,12 @@ body {{ width: 600px; font-family: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sa
 .haiku-v {{ position: absolute; inset: 0; box-sizing: border-box; overflow: hidden; writing-mode: vertical-rl;
   font-family: "Zen Old Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif; font-size: 22px; letter-spacing: .3em;
   background: var(--surf); border-radius: 10px; padding: 18px 0; display: flex; align-items: center; line-height: 1; white-space: nowrap; }}
+.has-doodle .haiku-v {{ bottom: 112px; }}
+.card > .doodle {{ position: absolute; right: 10px; bottom: 8px; width: 124px; height: 124px; object-fit: contain; mix-blend-mode: multiply; }}
 </style>
 </head>
 <body>
-<div class="card">
+<div class="{card_class}">
   <div class="head"><h1>日報</h1><span>{title}</span></div>
   <div class="layout">
     <div class="main">
@@ -156,6 +168,7 @@ body {{ width: 600px; font-family: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sa
     </div>
     {haiku}
   </div>
+  {doodle}
 </div>
 <script>
 // 一句が欄の高さに収まるまで、文字を 1px ずつ小さくする（下限 14px）
