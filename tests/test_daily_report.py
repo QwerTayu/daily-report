@@ -120,6 +120,14 @@ class CardHtml(unittest.TestCase):
         self.assertIn("本を30ページ読んだ", out)
         self.assertIn('class="haiku-v"', out)
 
+    def test_no_transparent_corners(self):
+        # 2026-12-10: 角丸の外側を透明にしていたら、Slack で角が黒く出た。カードは四角にし、地を塗る
+        import re
+        out = render_html(Card(day=date(2030, 1, 15), stats=stats.compute(worklog.parse(LOG))))
+        card_rule = re.search(r"\n\.card \{[^}]*\}", out).group(0)
+        self.assertNotIn("border-radius", card_rule)
+        self.assertNotIn("background: transparent", out)
+
     def test_render_without_optional_parts(self):
         s = stats.compute(worklog.parse(LOG.replace("commits: 42\n", "")))
         out = render_html(Card(day=date(2030, 1, 15), stats=s))

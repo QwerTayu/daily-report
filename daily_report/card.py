@@ -123,9 +123,9 @@ TEMPLATE = """<!doctype html>
   --base: #f4f6f8; --surf: #ffffff; --ink: #18212a; --sub: #66727e; --hair: #e1e6eb;
   --chip-bg: #e8eef5; --chip-fg: #2b4f75; --extra-bg: #eaf3ee; --extra-fg: #2d6b4f;
 }}
-html, body {{ margin: 0; background: transparent; }}
+html, body {{ margin: 0; background: #f4f6f8; }}
 body {{ width: 600px; font-family: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sans CJK JP", sans-serif; color: var(--ink); }}
-.card {{ position: relative; background: var(--base); padding: 22px; border-radius: 16px; display: grid; gap: 14px; }}
+.card {{ position: relative; background: var(--base); padding: 22px; display: grid; gap: 14px; }}  /* 角は四角。透明の角は Slack で黒く出る */
 {bg}
 .card > * {{ position: relative; }}
 .head {{ display: flex; justify-content: space-between; align-items: baseline; }}
