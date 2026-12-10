@@ -22,8 +22,8 @@
 
 置くもの（DATA_REPO/daily-report/<日付>/）:
     haiku.json        {"text", "reading", "motif", "mood", "moment"}（moment は句の元にした一瞬。カードには出さない）
-    background.jpg    淡い抽象画（作れなかった日はない）
-    doodle.png        クレヨンのステッカー風の挿絵。まわりは透明（作れなかった日はない）
+    background.jpg    淡い抽象画（作れなかった日は、前の日までの分から選んで写す。1 つもなければ置かない）
+    doodle.png        クレヨンのステッカー風の挿絵。まわりは透明（作れなかった日は、背景と同じく前の分から選ぶ）
     extras/<名前>.json {"label", "lines"}
     summaries.json    [{"label", "text"}]。したことの欄の、分野ごとの 1 行
     card.png          朝に投稿するカード（Playwright が入っていないときは作らない）
@@ -41,6 +41,7 @@ import concurrent.futures
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -236,6 +237,13 @@ def save_sticker(src: Path, dst: Path) -> None:
     out.save(dst)
 
 
+def pick_stock(root: Path, day: date, fname: str) -> Path | None:
+    """前の日までに作った画像（root/<日付>/fname）から 1 つ選ぶ。同じ日なら、何度やっても同じものを選ぶ。"""
+    past = sorted(f for f in root.glob(f"*/{fname}")
+                  if re.fullmatch(r"\d{4}-\d{2}-\d{2}", f.parent.name) and f.parent.name < day.isoformat())
+    return past[day.toordinal() % len(past)] if past else None
+
+
 # ---------- 外の行 ----------
 
 def fetch_extras(env: dict[str, str], day: date) -> dict[str, dict]:
@@ -358,6 +366,14 @@ def run(env: dict[str, str], day: date, push: bool) -> int:
                     log(f"{name}: {dst.name}")
                 except Exception as e:  # noqa: BLE001
                     problems.append(f"{name}: {e}")
+
+    # 作れなかった画像は、前の日までに作った画像から選んで使う（予備）
+    for fname in ("background.jpg", "doodle.png"):
+        if not (out / fname).is_file():
+            src = pick_stock(data / "daily-report", day, fname)
+            if src:
+                shutil.copyfile(src, out / fname)
+                log(f"{fname}: 作れなかったので、{src.parent.name} の分を使う")
 
     for name, ex_data in fetch_extras(env, day).items():
         (out / "extras" / f"{name}.json").write_text(json.dumps(ex_data, ensure_ascii=False, indent=2) + "\n",

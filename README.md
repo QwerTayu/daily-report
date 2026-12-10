@@ -79,7 +79,7 @@ uv run --with playwright python -m daily_report card \
 3. 外の口（JSON の lines を返す URL）から行を取り、`extras/<名前>.json` にする
 4. 分野ごとの「したこと」を Sonnet で 1 行にまとめ、`summaries.json` にする
 5. カードを `card.png` にする
-6. `daily-report/<日付>/` に置いて push する。作れなかったものは置かない（カードは、ないものを省いて作る）
+6. `daily-report/<日付>/` に置いて push する。背景と挿絵を作れなかった日は、前の日までの分から 1 つ選んで使う。ほかの作れなかったものは置かない（カードは、ないものを省いて作る）
 
 ```sh
 uv run --with pillow --with playwright python -m daily_report.nightly --env ~/.config/daily-report/nightly.env

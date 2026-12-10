@@ -95,5 +95,24 @@ class Rules(unittest.TestCase):
                 day="x", work="", diary="", dream="", retry="", rules=nightly.rules({"HAIKU_RULES_FILE": str(f)})))
 
 
+
+class Stock(unittest.TestCase):
+    def test_pick_stock(self):
+        from datetime import date
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for d in ("2030-01-10", "2030-01-12", "2030-01-15", "2030-01-20"):
+                (root / d).mkdir()
+                (root / d / "doodle.png").write_bytes(b"x")
+            (root / "2030-01-11").mkdir()  # 画像のない日は選ばない
+            (root / "notes").mkdir()
+            (root / "notes" / "doodle.png").write_bytes(b"x")  # 日付でないフォルダは選ばない
+            day = date(2030, 1, 15)
+            got = nightly.pick_stock(root, day, "doodle.png")
+            self.assertIn(got.parent.name, ("2030-01-10", "2030-01-12"))  # その日とあとの日は選ばない
+            self.assertEqual(got, nightly.pick_stock(root, day, "doodle.png"))
+            self.assertIsNone(nightly.pick_stock(root, date(2030, 1, 10), "doodle.png"))
+
+
 if __name__ == "__main__":
     unittest.main()
