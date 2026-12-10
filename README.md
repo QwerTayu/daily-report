@@ -16,14 +16,15 @@
 工数のログ（logs/YYYY-MM-DD.md、別の private リポジトリ）
   │  作業時間・コミット数は、手元で工数を記録するときに数えて frontmatter に書いておく
   ▼
-深夜: 常に動いているサーバーが、背景の画像を作り、外の行（extras/*.json）を集めて、材料として置く
+深夜 4:30: 常に動いているサーバー（daily_report.nightly）
+  1. 一句を詠む                                   … Haiku（読みを数え、五七五でなければ詠み直す）
+  2. 一句から、背景と挿絵を作る                   … 画像生成のエージェント（agy）
+  3. 外の行（extras/*.json）を集める
+  4. 分野ごとの要約を書く                         … Sonnet（隠す分野は渡さず、件数だけにする）
+  5. カードを画像にして（Chromium）、材料と一緒に push する
   ▼
-朝 7:00: クラウドの定期実行（Claude Code の scheduled tasks）
-  1. python -m daily_report stats / materials   … 数字と、要約の材料を出す（モデルを使わない）
-  2. 分野ごとの要約を書く                         … Sonnet
-  3. 一句を書く                                   … Haiku（読みを python -m daily_report check-haiku で数え、五七五でなければ作り直す）
-  4. python -m daily_report card --png           … カードを画像にする（Chromium）
-  5. Slack に投稿する
+朝 7:00: クラウドの定期実行（Claude Code の routines）
+  - card.png を Slack に投稿する。ない日は、数字だけの文を投稿する
 ```
 
 モデルは作業ごとに分けます。数えるだけの作業はスクリプトにし、判断が要る要約だけに大きいモデルを使います。
@@ -76,16 +77,20 @@ uv run --with playwright python -m daily_report card \
 1. 工数のログと日記から、一句を Haiku で詠む（読みを数え、五七五でなければ詠み直す）
 2. 一句から、背景（淡い抽象画）と挿絵（クレヨンのステッカー風）を画像生成のエージェント（agy）で作る
 3. 外の口（JSON の lines を返す URL）から行を取り、`extras/<名前>.json` にする
-4. `daily-report/<日付>/` に置いて push する。作れなかったものは置かない（朝の投稿は、ないものを省く）
+4. 分野ごとの「したこと」を Sonnet で 1 行にまとめ、`summaries.json` にする
+5. カードを `card.png` にする
+6. `daily-report/<日付>/` に置いて push する。作れなかったものは置かない（カードは、ないものを省いて作る）
 
 ```sh
-uv run --with pillow python -m daily_report.nightly --env ~/.config/daily-report/nightly.env
+uv run --with pillow --with playwright python -m daily_report.nightly --env ~/.config/daily-report/nightly.env
 ```
 
 設定は env ファイルに書きます（git に入れない）。項目は `daily_report/nightly.py` の先頭にあります。
 
 - 日記の中身は、一句を詠むモデルにだけ渡します。画像を作るモデルには、一句から選んだ「描くもの」と「色の言葉」だけを渡します。
 - 画像には文字を入れません。
+- 分野は、ログの frontmatter の `repo_areas` と、分野の設定ファイル（`AREAS_FILE`。git に入れない）で決めます。隠す分野と、分野のわからない行は、要約や一句のモデルにも渡さず、件数だけを載せます（`daily_report/summaries.py`）。
+- 一句で書いてよいこと・書かないことは、決まりのファイル（`HAIKU_RULES_FILE`。git に入れない）に書きます。なければ、名前も仕事の中身も入れない控えめな決まりになります。
 
 ## テスト
 
