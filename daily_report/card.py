@@ -1,0 +1,174 @@
+"""日報のカードを HTML にする。画像にするのは render.py。
+
+カードの形（2026-12-10 に決めた）:
+- 見出し「日報」と日付
+- 数字のタイル 5 つ（上の段: 作業時間・こなしたAgentタスク、下の段: 金額の目安・作業した場所・コミット）
+- タスクの区分の帯（件数）
+- したことの欄（分野ごとの 1 行の要約と、外から足した行）
+- 右の縦書きの欄に一句（数字のタイルの右から、カードのいちばん下まで）
+- 背景の画像があれば、透明度 50% で敷く
+"""
+
+from __future__ import annotations
+
+import base64
+import html
+import mimetypes
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+
+from .extras import Extra
+from .stats import Stats, format_duration
+
+WEEKDAYS = "月火水木金土日"
+KIND_COLORS = ["#3f9a7a", "#2f6fb3", "#c4584f", "#8a6bbf", "#c58a2b", "#4d8fa8", "#a0607a"]
+NO_KIND_COLOR = "#7f8a94"
+
+
+@dataclass
+class Summary:
+    label: str  # 分野のラベル（例: サークル・個人・業務委託）
+    text: str   # 1 行の要約（業務委託などは「3 件」のような件数だけ）
+
+
+@dataclass
+class Card:
+    day: date
+    stats: Stats
+    summaries: list[Summary] = field(default_factory=list)
+    extras: list[Extra] = field(default_factory=list)
+    haiku: str = ""
+    background: Path | None = None
+
+
+def _e(s: object) -> str:
+    return html.escape(str(s), quote=True)
+
+
+def _tile(label: str, value: str, unit: str = "") -> str:
+    u = f"<em>{_e(unit)}</em>" if unit else ""
+    return f'<div class="tile"><small>{_e(label)}</small><b>{value}{u}</b></div>'
+
+
+def _duration_html(minutes: int | None) -> str:
+    if minutes is None:
+        return "—"
+    s = format_duration(minutes)
+    h, _, rest = s.partition("h")
+    if not rest:  # 1 時間未満（例: 45min）
+        return f"{_e(s[:-3])}<em>min</em>"
+    return f"{_e(h)}<em>h</em>{_e(rest[:-3])}<em>min</em>"
+
+
+def _background_css(path: Path | None) -> str:
+    if not path or not path.is_file():
+        return ""
+    mime = mimetypes.guess_type(path.name)[0] or "image/jpeg"
+    data = base64.b64encode(path.read_bytes()).decode()
+    return (f'.card::before {{ content: ""; position: absolute; inset: 0; border-radius: inherit; '
+            f'background: url("data:{mime};base64,{data}") center / cover; opacity: .5; }}')
+
+
+def render_html(card: Card) -> str:
+    s = card.stats
+    tiles = "".join([
+        _tile("作業時間", _duration_html(s.active_minutes)),
+        _tile("こなしたAgentタスク", _e(s.tasks), "件"),
+        _tile("金額の目安", _e(f"${s.cost_usd:,.0f}") if s.cost_usd is not None else "—"),
+        _tile("作業した場所", _e(s.repos), "repos"),
+        _tile("コミット", _e(s.commits) if s.commits is not None else "—", "件" if s.commits is not None else ""),
+    ])
+    colors = {}
+    for i, (k, _) in enumerate(x for x in s.kinds if x[0] != "区分なし"):
+        colors[k] = KIND_COLORS[i % len(KIND_COLORS)]
+    colors["区分なし"] = NO_KIND_COLOR
+    bar = "".join(f'<div style="flex:{n};background:{colors[k]}"></div>' for k, n in s.kinds)
+    legend = "".join(f'<span><i style="background:{colors[k]}"></i>{_e(k)} {n} 件</span>' for k, n in s.kinds)
+    kinds = (f'<div class="kinds"><small>タスクの区分（件数）</small><div class="stack">{bar}</div>'
+             f'<div class="legend">{legend}</div></div>') if s.kinds else ""
+    done_rows = [f'<p><span class="chip">{_e(x.label)}</span><span>{_e(x.text)}</span></p>' for x in card.summaries]
+    for ex in card.extras:
+        ls = "".join(f"<span>{_e(line)}</span>" for line in ex.lines)
+        done_rows.append(f'<p class="multi"><span class="chip chip-extra">{_e(ex.label)}</span>'
+                         f'<span class="ls">{ls}</span></p>')
+    done = f'<div class="done">{"".join(done_rows)}</div>' if done_rows else ""
+    haiku = (f'<div class="haiku-cell"><div class="haiku-v">{_e(card.haiku)}</div></div>'
+             if card.haiku else "")
+    day = card.day
+    title = f"{day.isoformat()}（{WEEKDAYS[day.weekday()]}）"
+    return TEMPLATE.format(bg=_background_css(card.background), title=_e(title), tiles=tiles,
+                           kinds=kinds, done=done, haiku=haiku, cols="minmax(0, 1fr) auto" if haiku else "1fr")
+
+
+TEMPLATE = """<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@500&family=IBM+Plex+Sans+JP:wght@400;500;700&display=swap">
+<style>
+:root {{
+  --base: #f4f6f8; --surf: #ffffff; --ink: #18212a; --sub: #66727e; --hair: #e1e6eb;
+  --chip-bg: #e8eef5; --chip-fg: #2b4f75; --extra-bg: #eaf3ee; --extra-fg: #2d6b4f;
+}}
+html, body {{ margin: 0; background: transparent; }}
+body {{ width: 600px; font-family: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sans CJK JP", sans-serif; color: var(--ink); }}
+.card {{ position: relative; background: var(--base); padding: 22px; border-radius: 16px; display: grid; gap: 14px; }}
+{bg}
+.card > * {{ position: relative; }}
+.head {{ display: flex; justify-content: space-between; align-items: baseline; }}
+.head h1 {{ margin: 0; font-size: 20px; font-weight: 700; }}
+.head span {{ color: var(--sub); font-size: 13px; font-variant-numeric: tabular-nums; }}
+.layout {{ display: grid; grid-template-columns: {cols}; gap: 10px; }}
+.main {{ display: grid; gap: 14px; min-width: 0; align-content: start; }}
+.tiles {{ display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }}
+.tile {{ grid-column: span 2; background: var(--surf); border-radius: 10px; padding: 10px 12px; }}
+.tile:nth-child(-n+2) {{ grid-column: span 3; }}
+.tile small {{ display: block; color: var(--sub); font-size: 11px; letter-spacing: .04em; }}
+.tile b {{ font-size: 22px; font-variant-numeric: tabular-nums; line-height: 1.3; white-space: nowrap; }}
+.tile b em {{ font-style: normal; font-size: 12px; font-weight: 500; color: var(--sub); margin-left: 2px; }}
+.kinds {{ background: var(--surf); border-radius: 10px; padding: 10px 12px; }}
+.kinds small {{ color: var(--sub); font-size: 11px; }}
+.stack {{ display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin: 6px 0 8px; gap: 2px; }}
+.legend {{ display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--sub); }}
+.legend i {{ display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }}
+.done {{ background: var(--surf); border-radius: 10px; padding: 4px 12px; min-width: 0; }}
+.done p {{ margin: 0; padding: 8px 0; font-size: 13.5px; border-bottom: 1px solid var(--hair); display: flex; gap: 10px; word-break: auto-phrase; }}
+.done p:last-child {{ border-bottom: 0; }}
+.done p.multi {{ align-items: flex-start; }}
+.chip {{ flex: none; font-size: 11px; padding: 1px 8px; border-radius: 999px; height: fit-content; background: var(--chip-bg); color: var(--chip-fg); font-weight: 500; }}
+.chip-extra {{ background: var(--extra-bg); color: var(--extra-fg); }}
+.ls {{ display: grid; gap: 4px; min-width: 0; }}
+.haiku-cell {{ position: relative; width: 58px; }}
+.haiku-v {{ position: absolute; inset: 0; box-sizing: border-box; overflow: hidden; writing-mode: vertical-rl;
+  font-family: "Zen Old Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif; font-size: 22px; letter-spacing: .3em;
+  background: var(--surf); border-radius: 10px; padding: 18px 0; display: flex; align-items: center; line-height: 1; white-space: nowrap; }}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="head"><h1>日報</h1><span>{title}</span></div>
+  <div class="layout">
+    <div class="main">
+      <div class="tiles">{tiles}</div>
+      {kinds}
+      {done}
+    </div>
+    {haiku}
+  </div>
+</div>
+<script>
+// 一句が欄の高さに収まるまで、文字を 1px ずつ小さくする（下限 14px）
+function fitHaiku() {{
+  document.querySelectorAll('.haiku-v').forEach(function (el) {{
+    var size = 22;
+    el.style.fontSize = size + 'px';
+    while (el.scrollHeight > el.clientHeight && size > 14) {{ size -= 1; el.style.fontSize = size + 'px'; }}
+  }});
+  document.body.dataset.ready = '1';
+}}
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(fitHaiku);
+</script>
+</body>
+</html>
+"""
