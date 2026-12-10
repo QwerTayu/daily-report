@@ -7,7 +7,7 @@
 - したことの欄（分野ごとの 1 行の要約と、外から足した行）
 - 右の縦書きの欄に一句（数字のタイルの右から、カードのいちばん下まで）
 - 背景の画像があれば、透明度 50% で敷く
-- 挿絵（白地の手描きの絵）があれば、右下に重ねる。白い所は透けるように掛け合わせる
+- 挿絵があれば、右下に重ねる。透明のある PNG はそのまま、白地の JPEG は白い所が透けるように掛け合わせる
 """
 
 from __future__ import annotations
@@ -102,7 +102,9 @@ def render_html(card: Card) -> str:
              if card.haiku else "")
     doodle = ""
     if card.doodle and card.doodle.is_file():
-        doodle = f'<img class="doodle" alt="" src="{_data_uri(card.doodle)}">'
+        # 透明のある PNG（ステッカー風の切り抜き）はそのまま重ね、白地の画像は白が透けるように掛け合わせる
+        cls = "doodle" if card.doodle.suffix.lower() == ".png" else "doodle doodle-white"
+        doodle = f'<img class="{cls}" alt="" src="{_data_uri(card.doodle)}">'
     day = card.day
     title = f"{day.isoformat()}（{WEEKDAYS[day.weekday()]}）"
     return TEMPLATE.format(bg=_background_css(card.background), title=_e(title), tiles=tiles,
@@ -154,7 +156,8 @@ body {{ width: 600px; font-family: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sa
   font-family: "Zen Old Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif; font-size: 22px; letter-spacing: .3em;
   background: var(--surf); border-radius: 10px; padding: 18px 0; display: flex; align-items: center; line-height: 1; white-space: nowrap; }}
 .has-doodle .haiku-v {{ bottom: 112px; }}
-.card > .doodle {{ position: absolute; right: 10px; bottom: 8px; width: 124px; height: 124px; object-fit: contain; mix-blend-mode: multiply; }}
+.card > .doodle {{ position: absolute; right: 10px; bottom: 8px; width: 124px; height: 124px; object-fit: contain; }}
+.card > .doodle-white {{ mix-blend-mode: multiply; }}
 </style>
 </head>
 <body>
