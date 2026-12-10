@@ -9,3 +9,4 @@ dependencies = []
 
 [project.optional-dependencies]
 render = ["playwright"]
+nightly = ["pillow"]

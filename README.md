@@ -69,10 +69,28 @@ uv run --with playwright python -m daily_report card \
 - 工数のログ・背景の画像・外から足した行（private のリポジトリに置く）
 - Slack のチャンネル・トークン・外のサービスのホスト名などの設定と秘密の値（実行する環境の設定に置く）
 
+## 夜のうちに材料を作る（daily_report.nightly）
+
+常に動いているサーバーで、毎朝（例: 4:30）前の日の材料を作り、材料のリポジトリに push します。
+
+1. 工数のログと日記から、一句を Haiku で詠む（読みを数え、五七五でなければ詠み直す）
+2. 一句から、背景（淡い抽象画）と挿絵（クレヨンのステッカー風）を画像生成のエージェント（agy）で作る
+3. 外の口（JSON の lines を返す URL）から行を取り、`extras/<名前>.json` にする
+4. `daily-report/<日付>/` に置いて push する。作れなかったものは置かない（朝の投稿は、ないものを省く）
+
+```sh
+uv run --with pillow python -m daily_report.nightly --env ~/.config/daily-report/nightly.env
+```
+
+設定は env ファイルに書きます（git に入れない）。項目は `daily_report/nightly.py` の先頭にあります。
+
+- 日記の中身は、一句を詠むモデルにだけ渡します。画像を作るモデルには、一句から選んだ「描くもの」と「色の言葉」だけを渡します。
+- 画像には文字を入れません。
+
 ## テスト
 
 ```sh
-python3 -m unittest discover -s tests
+uv run --with pillow python -m unittest discover -s tests -t .
 ```
 
 ## ライセンス
