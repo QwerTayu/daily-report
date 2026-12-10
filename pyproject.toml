@@ -1,0 +1,10 @@
+[project]
+name = "daily-report"
+version = "0.1.0"
+description = "前の日の作業を、毎朝 1 枚の日報カードにまとめる"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+render = ["playwright"]
