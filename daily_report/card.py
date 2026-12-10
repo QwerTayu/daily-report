@@ -30,7 +30,7 @@ NO_KIND_COLOR = "#7f8a94"
 @dataclass
 class Summary:
     label: str  # 分野のラベル（例: サークル・個人）
-    text: str   # 1 行の要約（隠す分野は「3 件」のような件数だけ）
+    text: str   # 1 行の要約（隠す分野は「2 案件」のような数だけ）
 
 
 @dataclass

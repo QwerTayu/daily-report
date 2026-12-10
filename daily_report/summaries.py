@@ -8,12 +8,14 @@
     {
       "order":  ["club", "work", "home"],                 # カードに並べる順
       "labels": {"club": "サークル", "work": "仕事", "home": "個人"},
-      "hidden": ["work"],                                 # 中身を出さず、件数だけにする分野
+      "hidden": ["work"],                                 # 中身を出さず、案件の数だけにする分野
       "dirs":   {"club-folder": "club", "home": "home"}   # 分野のフォルダの名前 → 分野
     }
 
 外に出すものの決まり:
-- 隠す分野と、分野のわからない行（設定にない分野を含む）は、要約を書くモデルにも渡さず、件数だけにする。
+- 隠す分野と、分野のわからない行（設定にない分野を含む）は、要約を書くモデルにも渡さず、数だけにする。
+  隠す分野は案件の数（リポジトリごと。リポジトリでないフォルダは、分野のフォルダの 1 つ下まで）、
+  分野のわからない行は依頼の件数で数える。
   これはモデルに任せず、ここで決める。設定がなければ、すべての行が分野のわからない行になる
 - 1 つの行が出せる分野と出さない分野にまたがったら、出さない方に数える
 """
@@ -87,6 +89,11 @@ def row_area(row: Row, repo_areas: dict[str, str], areas: Areas) -> str:
     return sorted(found, key=areas.rank)[0]
 
 
+def project_of(repo: str) -> str:
+    """案件の名前。リポジトリはその名前、分野のフォルダのパスは 2 つ目のフォルダまで。"""
+    return "/".join(repo.split("/")[:2])
+
+
 def is_request(row: Row) -> bool:
     """要約の材料にする行（依頼の行）。サブエージェント・記録漏れ・agy の会話の行は除く。"""
     return not (row.is_subagent or row.is_missing or row.content.startswith("（agy）"))
@@ -107,19 +114,24 @@ def shown_rows(log: DayLog, areas: Areas) -> list[tuple[str, Row]]:
 class Plan:
     areas: Areas
     shown: dict[str, list[str]]   # 分野 → 行の内容（モデルに渡す）
-    counts: dict[str, int]        # 件数だけを出す分野 → 件数
+    counts: dict[str, int]        # 数だけを出す分野 → 数（隠す分野は案件の数、分野のわからない行は件数）
 
 
 def plan(log: DayLog, areas: Areas) -> Plan:
     repo_areas = parse_map(log.frontmatter.get("repo_areas", ""))
     shown: dict[str, list[str]] = {}
     counts: dict[str, int] = {}
+    projects: dict[str, set[str]] = {}
     for row in filter(is_request, log.rows):
         area = row_area(row, repo_areas, areas)
-        if area in areas.hidden or area == UNKNOWN:
+        if area in areas.hidden:
+            projects.setdefault(area, set()).update(
+                project_of(r) for r in row.repos if area_of(r, repo_areas, areas) == area)
+        elif area == UNKNOWN:
             counts[area] = counts.get(area, 0) + 1
         else:
             shown.setdefault(area, []).append(row.content)
+    counts.update({a: len(ps) for a, ps in projects.items()})
     return Plan(areas, shown, counts)
 
 
@@ -129,7 +141,7 @@ def clip(text: str) -> str:
 
 
 def build(p: Plan, written: dict[str, str] | None) -> list[Summary]:
-    """モデルが書いた要約（ラベル → 文）と件数から、カードの行を作る。要約がない分野は件数にする。"""
+    """モデルが書いた要約（ラベル → 文）と数から、カードの行を作る。要約がない分野は依頼の件数にする。"""
     written = written or {}
     out = []
     for area in sorted({*p.shown, *p.counts}, key=p.areas.rank):
@@ -138,7 +150,8 @@ def build(p: Plan, written: dict[str, str] | None) -> list[Summary]:
             text = written.get(name, "").strip()
             out.append(Summary(name, clip(text) if text else f"{len(p.shown[area])} 件"))
         else:
-            out.append(Summary(name, f"{p.counts[area]} 件"))
+            unit = "案件" if area in p.areas.hidden else "件"
+            out.append(Summary(name, f"{p.counts[area]} {unit}"))
     return out
 
 

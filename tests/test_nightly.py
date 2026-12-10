@@ -79,7 +79,7 @@ class WorkLinesHidden(unittest.TestCase):
             f.write_text(SLOG, encoding="utf-8")
             got = nightly.work_lines(f, AREAS)
         self.assertIn("画面を作った", got)
-        for secret in ("取引先の機能", "またがった作業", "知らないリポジトリ", "知らない分野"):
+        for secret in ("取引先の機能", "またがった作業", "別の取引先", "知らないリポジトリ", "知らない分野"):
             self.assertNotIn(secret, got)
 
 
