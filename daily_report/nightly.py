@@ -304,6 +304,13 @@ def make_summaries(env: dict[str, str], day: date, log_path: Path) -> list[dict]
     return [{"label": s.label, "text": s.text} for s in summaries.build(p, written)]
 
 
+def day_stats(log_path: Path) -> stats.Stats:
+    """カードの数字。その日のログがない日（作業をしなかった日）は、すべて 0 にする。"""
+    if not log_path.is_file():
+        return stats.Stats(active_minutes=0, tasks=0, cost_usd=0.0, repos=0, commits=0, kinds=[])
+    return stats.compute(worklog.load(log_path))
+
+
 def make_card(day: date, log_path: Path, out: Path) -> Path:
     from .card import Card, Summary, render_html
     from .render import to_png
@@ -319,7 +326,7 @@ def make_card(day: date, log_path: Path, out: Path) -> Path:
         h = json.loads((out / "haiku.json").read_text(encoding="utf-8"))
         if haiku_check.check(h.get("reading", ""))[0]:
             text = h["text"]
-    card = Card(day=day, stats=stats.compute(worklog.load(log_path)), summaries=sums,
+    card = Card(day=day, stats=day_stats(log_path), summaries=sums,
                 extras=extras_mod.load_dir(out / "extras"), haiku=text,
                 background=opt("background.jpg"), doodle=opt("doodle.png"))
     html = out / ".card.html"  # 画像は HTML に埋め込む。この HTML は消して、コミットしない
@@ -388,13 +395,12 @@ def run(env: dict[str, str], day: date, push: bool) -> int:
     except Exception as e:  # noqa: BLE001
         problems.append(f"したこと: {e}")
 
-    if log_path.is_file():
-        try:
-            log(f"カード: {make_card(day, log_path, out).name}")
-        except Exception as e:  # noqa: BLE001
-            problems.append(f"カード: {e}")
-    else:
-        problems.append("カード: その日のログがない")
+    if not log_path.is_file():
+        log("その日のログがないので、数字を 0 にしてカードを作る")
+    try:
+        log(f"カード: {make_card(day, log_path, out).name}")
+    except Exception as e:  # noqa: BLE001
+        problems.append(f"カード: {e}")
 
     for p in problems:
         log(f"作れなかった: {p}")

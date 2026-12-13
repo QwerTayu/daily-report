@@ -114,5 +114,21 @@ class Stock(unittest.TestCase):
             self.assertIsNone(nightly.pick_stock(root, date(2030, 1, 10), "doodle.png"))
 
 
+class DayStats(unittest.TestCase):
+    def test_no_log_is_all_zero(self):
+        # 2026-12-13: 作業をしなかった日にログがなく、カードを作らずに投稿もされなかった
+        st = nightly.day_stats(Path("/nonexistent/2030-01-15.md"))
+        self.assertEqual((st.active_minutes, st.tasks, st.cost_usd, st.repos, st.commits, st.kinds),
+                         (0, 0, 0.0, 0, 0, []))
+
+    def test_card_html_without_log(self):
+        from datetime import date
+        from daily_report.card import Card, render_html
+        html = render_html(Card(day=date(2030, 1, 15), stats=nightly.day_stats(Path("/nonexistent.md")),
+                                haiku="冬の朝"))
+        self.assertIn("$0", html)
+        self.assertIn("冬の朝", html)
+
+
 if __name__ == "__main__":
     unittest.main()
