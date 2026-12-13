@@ -161,9 +161,11 @@ body {{ width: 600px; font-family: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sa
   background: var(--surf); border-radius: 10px; padding: 18px 0; display: flex; align-items: center; line-height: 1; white-space: nowrap; }}
 .has-doodle .haiku-v {{ bottom: 112px; }}
 .haiku-v .ph + .ph {{ margin-inline-start: 1em; }}  /* 1 列のとき、句の間を全角 1 字ぶん空ける */
-/* 句ごとに列を分けるとき（右の列から上の句・中の句・下の句） */
+/* 句ごとに列を分けるとき（右の列から上の句・中の句・下の句）。上の句は上、中の句は真ん中、下の句は下にそろえる */
 .haiku-cell.multi .haiku-v {{ display: block; padding: 18px 12px; line-height: 1.7; white-space: normal; }}
-.haiku-cell.multi .ph {{ display: block; margin: 0; white-space: nowrap; }}  /* 句の途中では折り返さない */
+.haiku-cell.multi .ph {{ display: block; margin: 0 0 0 0; margin-inline-end: -.3em; white-space: nowrap; }}  /* 句の途中では折り返さない。最後の字のあとの字間を打ち消して、下にそろえたとき下の余白を上とそろえる */
+.haiku-cell.multi .ph:nth-child(2) {{ text-align: center; }}
+.haiku-cell.multi .ph:last-child:not(:first-child) {{ text-align: end; }}
 .has-doodle .done {{ padding-right: 56px; }}  /* 挿絵が文字に重ならないように、右を空ける */
 .card > .doodle {{ position: absolute; right: 10px; bottom: 8px; width: 124px; height: 124px; object-fit: contain; }}
 .card > .doodle-white {{ mix-blend-mode: multiply; }}
@@ -186,6 +188,7 @@ body {{ width: 600px; font-family: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sa
 // 一句が欄の高さに収まるまで、文字を 1px ずつ小さくする。1 列で 16px まで縮めても入らなければ、
 // 句ごとに列を分け（欄の幅を広げ）、もう一度 22px から縮める。16px でも入らなければ、欄を縦に伸ばす
 // （カードが伸びる）。2026-12-12・12-13: 短いカードで、句が途中で切れた
+// 列に分けたら、欄の幅を列の幅に詰める（左に余白が残らないように。2026-12-14）
 // 横のはみ出しは、列に分けたときだけ見る（1 列のときは、字の幅で欄の幅をわずかに超えることがある）
 function over(el) {{
   return el.scrollHeight > el.clientHeight
@@ -202,8 +205,13 @@ function fitHaiku() {{
     if (shrink(el, 16)) return;
     var cell = el.parentElement;
     cell.classList.add('multi');
-    cell.style.width = (el.querySelectorAll('.ph').length * 40 + 24) + 'px';
-    if (shrink(el, 16)) return;
+    var phs = el.querySelectorAll('.ph');
+    cell.style.width = (phs.length * 40 + 24) + 'px';
+    shrink(el, 16);
+    var w = 0;
+    phs.forEach(function (ph) {{ w += ph.getBoundingClientRect().width; }});
+    cell.style.width = Math.ceil(w + 24) + 'px';  // 24 は左右の padding
+    // 幅を詰めると左の欄が広がってカードが低くなることがあるので、入らなければ欄を縦に伸ばす
     for (var i = 0; i < 100 && over(el); i++) cell.style.minHeight = (cell.offsetHeight + 8) + 'px';
   }});
   document.body.dataset.ready = '1';

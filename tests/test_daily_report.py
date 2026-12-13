@@ -171,11 +171,19 @@ class CardHtml(unittest.TestCase):
                 got = page.evaluate("""() => { const el = document.querySelector('.haiku-v');
                   return {sh: el.scrollHeight, ch: el.clientHeight, sw: el.scrollWidth, cw: el.clientWidth,
                           multi: el.parentElement.classList.contains('multi'),
-                          cols: [...el.querySelectorAll('.ph')].map(x => x.getClientRects().length)}; }""")
+                          cols: [...el.querySelectorAll('.ph')].map(x => x.getClientRects().length),
+                          inner: [...el.querySelectorAll('.ph')].reduce((w, x) => w + x.getBoundingClientRect().width, 0),
+                          tops: [...el.querySelectorAll('.ph')].map(x => {  // 箱ではなく、字の位置
+                            const r = document.createRange(); r.selectNodeContents(x);
+                            return r.getBoundingClientRect().top; })}; }""")
                 self.assertLessEqual(got["sh"], got["ch"], text)
                 self.assertLessEqual(got["sw"], got["cw"], text)
                 if got["multi"]:
                     self.assertEqual(got["cols"], [1, 1, 1], text)  # 句の途中で列が割れない
+                    # 2026-12-14: 欄の幅が列より広く、左に余白が残った。幅は列＋左右の padding に詰める
+                    self.assertLessEqual(got["cw"] - got["inner"], 26, text)
+                    # 上の句は上、中の句は真ん中、下の句は下にそろえる
+                    self.assertLess(got["tops"][0], got["tops"][2], text)
                 if multi:
                     self.assertTrue(got["multi"], text)
             browser.close()
