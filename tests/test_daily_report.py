@@ -136,6 +136,16 @@ class CardHtml(unittest.TestCase):
         self.assertIsNotNone(rule)
         self.assertRegex(rule.group(0), r"[^-]width: \d+px")
 
+    def test_haiku_phrases_can_become_columns(self):
+        # 2026-12-12・12-13: 短いカードで、縦書きの句が途中で切れた。句ごとに span にし、
+        # 入らない日は句ごとに列を分けて、それでも入らなければ欄を伸ばす（fitHaiku）
+        out = render_html(Card(day=date(2030, 1, 15), stats=stats.compute(worklog.parse(LOG)),
+                               haiku="冬の朝　白い息して　駅へ行く"))
+        self.assertIn('<span class="ph">冬の朝</span><span class="ph">白い息して</span>'
+                      '<span class="ph">駅へ行く</span>', out)
+        self.assertIn(".haiku-cell.multi .ph", out)
+        self.assertIn("minHeight", out)
+
     def test_render_without_optional_parts(self):
         s = stats.compute(worklog.parse(LOG.replace("commits: 42\n", "")))
         out = render_html(Card(day=date(2030, 1, 15), stats=s))

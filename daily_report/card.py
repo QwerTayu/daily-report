@@ -98,7 +98,9 @@ def render_html(card: Card) -> str:
         done_rows.append(f'<p class="multi"><span class="chip chip-extra">{_e(ex.label)}</span>'
                          f'<span class="ls">{ls}</span></p>')
     done = f'<div class="done">{"".join(done_rows)}</div>' if done_rows else ""
-    haiku = (f'<div class="haiku-cell"><div class="haiku-v">{_e(card.haiku)}</div></div>'
+    # 句は、全角の空白で区切った句ごとに span にする。1 列で入らない日は、句ごとに列を分ける（下の fitHaiku）
+    phrases = "".join(f'<span class="ph">{_e(x)}</span>' for x in card.haiku.split("　") if x)
+    haiku = (f'<div class="haiku-cell"><div class="haiku-v">{phrases}</div></div>'
              if card.haiku else "")
     doodle = ""
     if card.doodle and card.doodle.is_file():
@@ -158,6 +160,10 @@ body {{ width: 600px; font-family: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sa
   font-family: "Zen Old Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif; font-size: 22px; letter-spacing: .3em;
   background: var(--surf); border-radius: 10px; padding: 18px 0; display: flex; align-items: center; line-height: 1; white-space: nowrap; }}
 .has-doodle .haiku-v {{ bottom: 112px; }}
+.haiku-v .ph + .ph {{ margin-inline-start: 1em; }}  /* 1 列のとき、句の間を全角 1 字ぶん空ける */
+/* 句ごとに列を分けるとき（右の列から上の句・中の句・下の句） */
+.haiku-cell.multi .haiku-v {{ display: block; padding: 18px 12px; line-height: 1.7; white-space: normal; }}
+.haiku-cell.multi .ph {{ display: block; margin: 0; white-space: nowrap; }}  /* 句の途中では折り返さない */
 .has-doodle .done {{ padding-right: 56px; }}  /* 挿絵が文字に重ならないように、右を空ける */
 .card > .doodle {{ position: absolute; right: 10px; bottom: 8px; width: 124px; height: 124px; object-fit: contain; }}
 .card > .doodle-white {{ mix-blend-mode: multiply; }}
@@ -177,12 +183,28 @@ body {{ width: 600px; font-family: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sa
   {doodle}
 </div>
 <script>
-// 一句が欄の高さに収まるまで、文字を 1px ずつ小さくする（下限 14px）
+// 一句が欄の高さに収まるまで、文字を 1px ずつ小さくする。1 列で 16px まで縮めても入らなければ、
+// 句ごとに列を分け（欄の幅を広げ）、もう一度 22px から縮める。16px でも入らなければ、欄を縦に伸ばす
+// （カードが伸びる）。2026-12-12・12-13: 短いカードで、句が途中で切れた
+// 横のはみ出しは、列に分けたときだけ見る（1 列のときは、字の幅で欄の幅をわずかに超えることがある）
+function over(el) {{
+  return el.scrollHeight > el.clientHeight
+    || (el.parentElement.classList.contains('multi') && el.scrollWidth > el.clientWidth);
+}}
+function shrink(el, min) {{
+  var size = 22;
+  el.style.fontSize = size + 'px';
+  while (over(el) && size > min) {{ size -= 1; el.style.fontSize = size + 'px'; }}
+  return !over(el);
+}}
 function fitHaiku() {{
   document.querySelectorAll('.haiku-v').forEach(function (el) {{
-    var size = 22;
-    el.style.fontSize = size + 'px';
-    while (el.scrollHeight > el.clientHeight && size > 14) {{ size -= 1; el.style.fontSize = size + 'px'; }}
+    if (shrink(el, 16)) return;
+    var cell = el.parentElement;
+    cell.classList.add('multi');
+    cell.style.width = (el.querySelectorAll('.ph').length * 40 + 24) + 'px';
+    if (shrink(el, 16)) return;
+    for (var i = 0; i < 100 && over(el); i++) cell.style.minHeight = (cell.offsetHeight + 8) + 'px';
   }});
   document.body.dataset.ready = '1';
 }}
