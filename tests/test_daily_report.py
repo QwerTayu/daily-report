@@ -146,6 +146,40 @@ class CardHtml(unittest.TestCase):
         self.assertIn(".haiku-cell.multi .ph", out)
         self.assertIn("minHeight", out)
 
+    def test_haiku_fits_in_browser(self):
+        # 欄の大きさはブラウザでしか決まらないので、描いて測る。短いカード（12/13 の形）と高いカードで、
+        # 句がはみ出さないこと・句の途中で列が割れないこと・高いカードは 1 列のままであること
+        import tempfile
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("Playwright がない")
+        empty = stats.Stats(active_minutes=0, tasks=0, cost_usd=0.0, repos=0, commits=0, kinds=[])
+        cases = [(empty, "けやき坂　冬の灯めざす　夕餉かな", True),
+                 (stats.compute(worklog.parse(LOG)), "持ち帰り　御苑のベンチ　冬ぬくし", None)]
+        with sync_playwright() as p, tempfile.TemporaryDirectory() as td:
+            try:
+                browser = p.chromium.launch()
+            except Exception as e:  # noqa: BLE001
+                self.skipTest(f"Chromium がない: {e}")
+            page = browser.new_page(viewport={"width": 600, "height": 800})
+            for st, text, multi in cases:
+                f = Path(td) / "c.html"
+                f.write_text(render_html(Card(day=date(2030, 1, 15), stats=st, haiku=text)), encoding="utf-8")
+                page.goto(f.as_uri())
+                page.wait_for_selector("body[data-ready='1']")
+                got = page.evaluate("""() => { const el = document.querySelector('.haiku-v');
+                  return {sh: el.scrollHeight, ch: el.clientHeight, sw: el.scrollWidth, cw: el.clientWidth,
+                          multi: el.parentElement.classList.contains('multi'),
+                          cols: [...el.querySelectorAll('.ph')].map(x => x.getClientRects().length)}; }""")
+                self.assertLessEqual(got["sh"], got["ch"], text)
+                self.assertLessEqual(got["sw"], got["cw"], text)
+                if got["multi"]:
+                    self.assertEqual(got["cols"], [1, 1, 1], text)  # 句の途中で列が割れない
+                if multi:
+                    self.assertTrue(got["multi"], text)
+            browser.close()
+
     def test_render_without_optional_parts(self):
         s = stats.compute(worklog.parse(LOG.replace("commits: 42\n", "")))
         out = render_html(Card(day=date(2030, 1, 15), stats=s))
