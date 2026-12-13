@@ -156,6 +156,7 @@ class CardHtml(unittest.TestCase):
             self.skipTest("Playwright がない")
         empty = stats.Stats(active_minutes=0, tasks=0, cost_usd=0.0, repos=0, commits=0, kinds=[])
         cases = [(empty, "けやき坂　冬の灯めざす　夕餉かな", True),
+                 (empty, "しゅうでんの　しゃりょうのなかで　ちょっとねる", True),
                  (stats.compute(worklog.parse(LOG)), "持ち帰り　御苑のベンチ　冬ぬくし", None)]
         with sync_playwright() as p, tempfile.TemporaryDirectory() as td:
             try:
@@ -175,7 +176,10 @@ class CardHtml(unittest.TestCase):
                           inner: [...el.querySelectorAll('.ph')].reduce((w, x) => w + x.getBoundingClientRect().width, 0),
                           tops: [...el.querySelectorAll('.ph')].map(x => {  // 箱ではなく、字の位置
                             const r = document.createRange(); r.selectNodeContents(x);
-                            return r.getBoundingClientRect().top; })}; }""")
+                            return r.getBoundingClientRect().top; }),
+                          bottoms: [...el.querySelectorAll('.ph')].map(x => {
+                            const r = document.createRange(); r.selectNodeContents(x);
+                            return r.getBoundingClientRect().bottom; })}; }""")
                 self.assertLessEqual(got["sh"], got["ch"], text)
                 self.assertLessEqual(got["sw"], got["cw"], text)
                 if got["multi"]:
@@ -184,6 +188,8 @@ class CardHtml(unittest.TestCase):
                     self.assertLessEqual(got["cw"] - got["inner"], 26, text)
                     # 上の句は上、中の句は真ん中、下の句は下にそろえる
                     self.assertLess(got["tops"][0], got["tops"][2], text)
+                    # 2026-12-14: いちばん長い中の句が下の余白まで伸び、下の句より下に出た
+                    self.assertGreaterEqual(got["bottoms"][2] + 0.5, max(got["bottoms"]), text)
                 if multi:
                     self.assertTrue(got["multi"], text)
             browser.close()

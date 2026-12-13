@@ -190,9 +190,20 @@ body {{ width: 600px; font-family: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sa
 // （カードが伸びる）。2026-12-12・12-13: 短いカードで、句が途中で切れた
 // 列に分けたら、欄の幅を列の幅に詰める（左に余白が残らないように。2026-12-14）
 // 横のはみ出しは、列に分けたときだけ見る（1 列のときは、字の幅で欄の幅をわずかに超えることがある）
+// 列に分けたときは、句ごとの字の下端が、下の余白（padding）に入っていないかも見る。scrollHeight は
+// 余白の中へのはみ出しを数えないので、いちばん長い句が余白まで伸び、下にそろえた句より下に出た（2026-12-14）
 function over(el) {{
-  return el.scrollHeight > el.clientHeight
-    || (el.parentElement.classList.contains('multi') && el.scrollWidth > el.clientWidth);
+  if (el.scrollHeight > el.clientHeight) return true;
+  if (!el.parentElement.classList.contains('multi')) return false;
+  if (el.scrollWidth > el.clientWidth) return true;
+  // 下にそろえた句は、最後の字間を打ち消したぶん（0.3 字）だけ余白に入るので、そこまでは許す
+  var cs = getComputedStyle(el);
+  var limit = el.getBoundingClientRect().bottom - parseFloat(cs.paddingBottom) + 0.3 * parseFloat(cs.fontSize) + 0.5;
+  return Array.prototype.some.call(el.querySelectorAll('.ph'), function (ph) {{
+    var r = document.createRange();
+    r.selectNodeContents(ph);
+    return r.getBoundingClientRect().bottom > limit;
+  }});
 }}
 function shrink(el, min) {{
   var size = 22;
