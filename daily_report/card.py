@@ -4,6 +4,7 @@
 - 見出し「日報」と日付
 - 数字のタイル 5 つ（上の段: 作業時間・こなしたAgentタスク、下の段: 金額の目安・作業した場所・コミット）
 - タスクの区分の帯（件数）
+- 使ったモデルの帯（時間）。会社ごとに色の系統を分ける（2026-12-15）
 - したことの欄（分野ごとの 1 行の要約と、外から足した行）
 - 右の縦書きの欄に一句（数字のタイルの右から、カードのいちばん下まで）
 - 背景の画像があれば、透明度 50% で敷く
@@ -25,6 +26,9 @@ from .stats import Stats, format_duration
 WEEKDAYS = "月火水木金土日"
 KIND_COLORS = ["#3f9a7a", "#2f6fb3", "#c4584f", "#8a6bbf", "#c58a2b", "#4d8fa8", "#a0607a"]
 NO_KIND_COLOR = "#7f8a94"
+MODEL_COLORS = {"claude": ["#c2410c", "#ea7a3c", "#f2a66f", "#f6c9a3"],
+                "gemini": ["#2f6fb3", "#5b93cf", "#8fb6e0"],
+                "gpt": ["#2d7a57", "#5aa383", "#8cc4a8"]}
 
 
 @dataclass
@@ -63,6 +67,33 @@ def _duration_html(minutes: int | None) -> str:
     return f"{_e(h)}<em>h</em>{_e(rest[:-3])}<em>min</em>"
 
 
+def _band(title: str, items: list[tuple[str, int, str, str]]) -> str:
+    """件数や時間の割合の帯と凡例。items は（名前, 量, 色, 凡例の数字）。"""
+    if not items:
+        return ""
+    bar = "".join(f'<div style="flex:{n};background:{c}"></div>' for _, n, c, _ in items)
+    legend = "".join(f'<span><i style="background:{c}"></i>{_e(k)} {_e(v)}</span>' for k, _, c, v in items)
+    return (f'<div class="kinds"><small>{_e(title)}</small><div class="stack">{bar}</div>'
+            f'<div class="legend">{legend}</div></div>')
+
+
+def _short_duration(minutes: int) -> str:
+    """凡例の時間の書き方。例: 1111 → 18h31m、44 → 44m。"""
+    h, m = divmod(minutes, 60)
+    return f"{h}h{m:02d}m" if h else f"{m}m"
+
+
+def _model_colors(models) -> list[str]:
+    """会社ごとに色の系統を分け（Claude は橙、Gemini は青、GPT は緑）、同じ会社の中は時間の長い順に濃い色から使う。"""
+    used: dict[str, int] = {}
+    out = []
+    for u in models:
+        pal = MODEL_COLORS.get(u.vendor, [NO_KIND_COLOR])
+        out.append(pal[min(used.get(u.vendor, 0), len(pal) - 1)])
+        used[u.vendor] = used.get(u.vendor, 0) + 1
+    return out
+
+
 def _data_uri(path: Path) -> str:
     mime = mimetypes.guess_type(path.name)[0] or "image/jpeg"
     return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"
@@ -88,10 +119,9 @@ def render_html(card: Card) -> str:
     for i, (k, _) in enumerate(x for x in s.kinds if x[0] != "区分なし"):
         colors[k] = KIND_COLORS[i % len(KIND_COLORS)]
     colors["区分なし"] = NO_KIND_COLOR
-    bar = "".join(f'<div style="flex:{n};background:{colors[k]}"></div>' for k, n in s.kinds)
-    legend = "".join(f'<span><i style="background:{colors[k]}"></i>{_e(k)} {n} 件</span>' for k, n in s.kinds)
-    kinds = (f'<div class="kinds"><small>タスクの区分（件数）</small><div class="stack">{bar}</div>'
-             f'<div class="legend">{legend}</div></div>') if s.kinds else ""
+    kinds = _band("タスクの区分（件数）", [(k, n, colors[k], f"{n} 件") for k, n in s.kinds])
+    kinds += _band("使ったモデル（時間）", [(u.name, u.minutes, c, _short_duration(u.minutes))
+                                      for u, c in zip(s.models, _model_colors(s.models))])
     done_rows = [f'<p><span class="chip">{_e(x.label)}</span><span>{_e(x.text)}</span></p>' for x in card.summaries]
     for ex in card.extras:
         ls = "".join(f"<span>{_e(line)}</span>" for line in ex.lines)

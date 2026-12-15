@@ -70,6 +70,47 @@ class Stats(unittest.TestCase):
         self.assertEqual(stats.format_duration(45), "45min")
 
 
+class Models(unittest.TestCase):
+    """使ったモデルの帯。2026-12-15 に足した。"""
+
+    def test_short_model(self):
+        self.assertEqual(stats.short_model("opus-5-5"), ("opus", "claude"))
+        self.assertEqual(stats.short_model("opus-5-5-medium"), ("opus", "claude"))  # agy の中の Claude
+        self.assertEqual(stats.short_model("gemini-4-neon"), ("neon", "gemini"))
+        self.assertEqual(stats.short_model("gemini-4-hydrogen-tiered-high"), ("hydrogen", "gemini"))
+        self.assertEqual(stats.short_model("gemini-3.5-flash-lite"), ("flash-lite", "gemini"))
+        self.assertEqual(stats.short_model("gpt-6.3-astra"), ("astra", "gpt"))
+        self.assertEqual(stats.short_model("agy"), ("agy", "other"))  # 名前の分からない agy の行
+
+    def test_minutes_by_model(self):
+        rows = [worklog.Row({"Claude": c, "モデル": m}) for c, m in [
+            ("1:00", "opus-5-5"),
+            ("0:40", "opus-5-5 $3.00・sonnet-5-5 $1.00"),  # 金額の割合で分ける（30 分と 10 分）
+            ("0:30", "gemini-4-neon・gemini-4-carbon"),    # 金額がなければ等分（15 分ずつ）
+            ("0:20", "gpt-6.3-astra"),
+            ("0:00", "haiku-5-5"),                          # 0 分の行は出さない
+            ("", "fable-5-2"),
+            ("0:10", ""),
+        ]]
+        got = [(u.name, u.vendor, u.minutes) for u in stats.model_uses(rows)]
+        self.assertEqual(got, [("opus", "claude", 90), ("astra", "gpt", 20), ("carbon", "gemini", 15),
+                               ("neon", "gemini", 15), ("sonnet", "claude", 10)])
+
+    def test_compute_includes_all_rows(self):
+        # 記録漏れの行も、モデルの時間には入れる（20 + 18 + 5 + 2 分が opus、agy の行が 25 分）
+        s = stats.compute(worklog.parse(LOG))
+        self.assertEqual([(u.name, u.minutes) for u in s.models], [("opus", 45), ("agy", 25)])
+
+    def test_card_band(self):
+        s = stats.compute(worklog.parse(LOG))
+        out = render_html(Card(day=date(2030, 1, 15), stats=s))
+        self.assertIn("使ったモデル（時間）", out)
+        self.assertIn("opus 45m", out)
+        self.assertIn('style="flex:45;background:#c2410c"', out)  # Claude の 1 番目は濃い橙
+        s.models = []
+        self.assertNotIn("使ったモデル", render_html(Card(day=date(2030, 1, 15), stats=s)))
+
+
 class Haiku(unittest.TestCase):
     def test_morae(self):
         self.assertEqual(haiku.morae("きょう"), 2)       # 小さい「ょ」は前と合わせて 1 音
