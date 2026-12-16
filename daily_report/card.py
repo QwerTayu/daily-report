@@ -2,7 +2,7 @@
 
 カードの形（2026-12-10 に決めた）:
 - 見出し「日報」と日付
-- 数字のタイル 5 つ（上の段: 作業時間・こなしたAgentタスク、下の段: 金額の目安・作業した場所・コミット）
+- 数字のタイル 5 つ（上の段: Agent作業時間・こなしたAgentタスク、下の段: 金額の目安・作業した場所・コミット）
 - タスクの区分の帯（件数）
 - 使ったモデルの帯（時間）。会社ごとに色の系統を分ける（2026-12-15）
 - したことの欄（分野ごとの 1 行の要約と、外から足した行）
@@ -109,7 +109,7 @@ def _background_css(path: Path | None) -> str:
 def render_html(card: Card) -> str:
     s = card.stats
     tiles = "".join([
-        _tile("作業時間", _duration_html(s.active_minutes)),
+        _tile("Agent作業時間", _duration_html(s.active_minutes)),
         _tile("こなしたAgentタスク", _e(s.tasks), "件"),
         _tile("金額の目安", _e(f"${s.cost_usd:,.0f}") if s.cost_usd is not None else "—"),
         _tile("作業した場所", _e(s.repos), "repos"),
