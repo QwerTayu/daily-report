@@ -19,6 +19,8 @@
     EXTRA_<名前>_LABEL / EXTRA_<名前>_URL / EXTRA_<名前>_HEADERS
                    外から行を取る口。URL の {day} は日付に替える。HEADERS は「ヘッダー名=環境変数名」を , で区切る。
                    答えは {"lines": [...]} の JSON。lines だけを保存し、ほかの欄は保存しない
+    SLACK_USER_TOKEN  Slack のユーザートークン。あれば、前の日に話したことを extras/slack.json にする（slack.py）
+    SLACK_LABEL    その行のラベル（既定 Slack）
 
 置くもの（DATA_REPO/daily-report/<日付>/）:
     haiku.json        {"text", "reading", "motif", "mood", "moment"}（moment は句の元にした一瞬。カードには出さない）
@@ -51,7 +53,7 @@ from pathlib import Path
 
 from . import extras as extras_mod
 from . import haiku as haiku_check
-from . import stats, summaries, worklog
+from . import slack, stats, summaries, worklog
 
 JST = timezone(timedelta(hours=9))
 DIARY_CHARS = 20000
@@ -304,6 +306,25 @@ def make_summaries(env: dict[str, str], day: date, log_path: Path) -> list[dict]
     return [{"label": s.label, "text": s.text} for s in summaries.build(p, written)]
 
 
+def make_slack(env: dict[str, str], day: date, fetch=slack.fetch) -> dict | None:
+    """前の日に Slack で話したことを、Sonnet で数行にする。発言がない日は None。"""
+    talks = fetch(env["SLACK_USER_TOKEN"], day)
+    if not talks:
+        return None
+    retry = ""
+    for _ in range(SUMMARY_TRIES):
+        try:
+            got = parse_json(ask_claude(env, slack.prompt(day, talks, retry), model="sonnet"))
+        except (ValueError, json.JSONDecodeError) as e:
+            retry = f"前の答えは JSON として読めなかった（{e}）。JSON だけを書く。"
+            continue
+        lines, fix = slack.check_lines(got)
+        if not fix:
+            return {"label": env.get("SLACK_LABEL", "Slack"), "lines": lines}
+        retry = "前の答えを直す: " + fix
+    raise RuntimeError(f"決まりに合う行を書けなかった（{retry}）")
+
+
 def day_stats(log_path: Path) -> stats.Stats:
     """カードの数字。その日のログがない日（作業をしなかった日）は、すべて 0 にする。"""
     if not log_path.is_file():
@@ -386,6 +407,18 @@ def run(env: dict[str, str], day: date, push: bool) -> int:
         (out / "extras" / f"{name}.json").write_text(json.dumps(ex_data, ensure_ascii=False, indent=2) + "\n",
                                                     encoding="utf-8")
         log(f"外の行 {name}: {len(ex_data['lines'])} 行")
+
+    if env.get("SLACK_USER_TOKEN"):
+        try:
+            got = make_slack(env, day)
+            if got:
+                (out / "extras" / "slack.json").write_text(json.dumps(got, ensure_ascii=False, indent=2) + "\n",
+                                                           encoding="utf-8")
+                log(f"Slack: {len(got['lines'])} 行")
+            else:
+                log("Slack: その日の公開チャンネルの発言がない")
+        except Exception as e:  # noqa: BLE001
+            problems.append(f"Slack: {e}")
 
     log_path = data / "logs" / f"{day}.md"
     try:
