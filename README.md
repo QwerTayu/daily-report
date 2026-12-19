@@ -77,8 +77,8 @@ uv run --with playwright python -m daily_report card \
 
 1. 工数のログと日記から、一句を Haiku で詠む（読みを数え、五七五でなければ詠み直す）
 2. 一句から、背景（淡い抽象画）と挿絵（クレヨンのステッカー風）を画像生成のエージェント（agy）で作る
-3. 外の口（JSON の lines を返す URL）から行を取り、`extras/<名前>.json` にする。Slack のトークンがあれば、前の日に Slack で話したことを Sonnet で 3 行までにまとめ、`extras/slack.json` にする（`daily_report/slack.py`）
-4. 分野ごとの「したこと」を Sonnet で 1 行にまとめ、`summaries.json` にする
+3. 外の口（JSON の lines を返す URL）から行を取り、`extras/<名前>.json` にする
+4. 分野ごとの「したこと」を Sonnet で 1 行にまとめ、`summaries.json` にする。設定した分野の行の末尾には、前の日の会議の数（Notion）と自分の発言の数（Slack）を「（会議 2 件・発言 34 件）」の形で付ける
 5. カードを `card.png` にする
 6. `daily-report/<日付>/` に置いて push する。背景と挿絵を作れなかった日は、前の日までの分から 1 つ選んで使う。ほかの作れなかったものは置かない（カードは、ないものを省いて作る）
 
@@ -90,7 +90,7 @@ uv run --with pillow --with playwright python -m daily_report.nightly --env ~/.c
 
 - 日記の中身は、一句を詠むモデルにだけ渡します。画像を作るモデルには、一句から選んだ「描くもの」と「色の言葉」だけを渡します。
 - 画像には文字を入れません。
-- Slack は、自分が公開チャンネルに書いたものと、それが入っているスレッドだけを読みます。DM・グループ DM・プライベートチャンネルは読みません。まとめには、人の名前・チャンネルの名前・URL・発言の引用を書かせません。トークンはユーザートークンで、スコープは `search:read` と `channels:history` です。
+- 会議と発言は数だけを数え、中身は読みません。Slack はユーザートークン（スコープは `search:read`）、Notion は連携のトークンで、会議の記録のデータベースを連携に共有しておきます（`daily_report/slack.py`・`notion.py`）。
 - 分野は、ログの frontmatter の `repo_areas` と、分野の設定ファイル（`AREAS_FILE`。git に入れない）で決めます。隠す分野と、分野のわからない行は、要約や一句のモデルにも渡さず、数だけを載せます。隠す分野は案件の数、分野のわからない行は依頼の件数です（`daily_report/summaries.py`）。
 - 一句で書いてよいこと・書かないことは、決まりのファイル（`HAIKU_RULES_FILE`。git に入れない）に書きます。なければ、名前も仕事の中身も入れない控えめな決まりになります。
 

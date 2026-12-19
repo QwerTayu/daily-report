@@ -19,8 +19,11 @@
     EXTRA_<名前>_LABEL / EXTRA_<名前>_URL / EXTRA_<名前>_HEADERS
                    外から行を取る口。URL の {day} は日付に替える。HEADERS は「ヘッダー名=環境変数名」を , で区切る。
                    答えは {"lines": [...]} の JSON。lines だけを保存し、ほかの欄は保存しない
-    SLACK_USER_TOKEN  Slack のユーザートークン。あれば、前の日に話したことを extras/slack.json にする（slack.py）
-    SLACK_LABEL    その行のラベル（既定 Slack）
+    TALLY_LABEL    会議と発言の数を、末尾に付ける行のラベル（例: 分野のラベル）。なければ数えない
+    SLACK_USER_TOKEN  Slack のユーザートークン。あれば、前の日の自分の発言を数える（slack.py）
+    NOTION_TOKEN / NOTION_MEETINGS
+                   Notion の連携のトークンと、会議の記録のデータソース（「ID:日付のプロパティ名」を , で区切る）。
+                   あれば、前の日の会議を数える（notion.py）
 
 置くもの（DATA_REPO/daily-report/<日付>/）:
     haiku.json        {"text", "reading", "motif", "mood", "moment"}（moment は句の元にした一瞬。カードには出さない）
@@ -53,7 +56,7 @@ from pathlib import Path
 
 from . import extras as extras_mod
 from . import haiku as haiku_check
-from . import slack, stats, summaries, worklog
+from . import notion, slack, stats, summaries, worklog
 
 JST = timezone(timedelta(hours=9))
 DIARY_CHARS = 20000
@@ -306,23 +309,35 @@ def make_summaries(env: dict[str, str], day: date, log_path: Path) -> list[dict]
     return [{"label": s.label, "text": s.text} for s in summaries.build(p, written)]
 
 
-def make_slack(env: dict[str, str], day: date, fetch=slack.fetch) -> dict | None:
-    """前の日に Slack で話したことを、Sonnet で数行にする。発言がない日は None。"""
-    talks = fetch(env["SLACK_USER_TOKEN"], day)
-    if not talks:
-        return None
-    retry = ""
-    for _ in range(SUMMARY_TRIES):
+def tally(env: dict[str, str], day: date, count_slack=slack.count, count_notion=notion.count_meetings
+          ) -> tuple[str, list[str]]:
+    """会議と発言の数を「会議 2 件・発言 34 件」の形にする。（文, 数えられなかったもの）を返す。0 件のものは書かない。"""
+    parts, problems = [], []
+    if env.get("NOTION_TOKEN") and env.get("NOTION_MEETINGS"):
         try:
-            got = parse_json(ask_claude(env, slack.prompt(day, talks, retry), model="sonnet"))
-        except (ValueError, json.JSONDecodeError) as e:
-            retry = f"前の答えは JSON として読めなかった（{e}）。JSON だけを書く。"
-            continue
-        lines, fix = slack.check_lines(got)
-        if not fix:
-            return {"label": env.get("SLACK_LABEL", "Slack"), "lines": lines}
-        retry = "前の答えを直す: " + fix
-    raise RuntimeError(f"決まりに合う行を書けなかった（{retry}）")
+            n = count_notion(env["NOTION_TOKEN"], notion.parse_sources(env["NOTION_MEETINGS"]), day)
+            if n:
+                parts.append(f"会議 {n} 件")
+        except Exception as e:  # noqa: BLE001
+            problems.append(f"会議の数: {e}")
+    if env.get("SLACK_USER_TOKEN"):
+        try:
+            n = count_slack(env["SLACK_USER_TOKEN"], day)
+            if n:
+                parts.append(f"発言 {n} 件")
+        except Exception as e:  # noqa: BLE001
+            problems.append(f"発言の数: {e}")
+    return "・".join(parts), problems
+
+
+def attach_tally(sums: list[dict], label: str, text: str) -> list[dict]:
+    """その行の文の末尾に（数）を付ける。その行がなければ、数だけの行を足す。"""
+    if not text:
+        return sums
+    for s in sums:
+        if s["label"] == label:
+            return [dict(x, text=f"{x['text']}（{text}）") if x is s else x for x in sums]
+    return [*sums, {"label": label, "text": text}]
 
 
 def day_stats(log_path: Path) -> stats.Stats:
@@ -408,21 +423,14 @@ def run(env: dict[str, str], day: date, push: bool) -> int:
                                                     encoding="utf-8")
         log(f"外の行 {name}: {len(ex_data['lines'])} 行")
 
-    if env.get("SLACK_USER_TOKEN"):
-        try:
-            got = make_slack(env, day)
-            if got:
-                (out / "extras" / "slack.json").write_text(json.dumps(got, ensure_ascii=False, indent=2) + "\n",
-                                                           encoding="utf-8")
-                log(f"Slack: {len(got['lines'])} 行")
-            else:
-                log("Slack: その日の公開チャンネルの発言がない")
-        except Exception as e:  # noqa: BLE001
-            problems.append(f"Slack: {e}")
-
     log_path = data / "logs" / f"{day}.md"
     try:
         sums = make_summaries(env, day, log_path)
+        if env.get("TALLY_LABEL"):
+            text, bad = tally(env, day)
+            problems += bad
+            sums = attach_tally(sums, env["TALLY_LABEL"], text)
+            log(f"会議と発言: {text or 'なし'}")
         (out / "summaries.json").write_text(json.dumps(sums, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         log(f"したこと: {len(sums)} 行")
     except Exception as e:  # noqa: BLE001
