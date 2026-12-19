@@ -90,7 +90,7 @@ uv run --with pillow --with playwright python -m daily_report.nightly --env ~/.c
 
 - 日記の中身は、一句を詠むモデルにだけ渡します。画像を作るモデルには、一句から選んだ「描くもの」と「色の言葉」だけを渡します。
 - 画像には文字を入れません。
-- 会議と発言は数だけを数え、中身は読みません。Slack はユーザートークン（スコープは `search:read`）、Notion は連携のトークンで、会議の記録のデータベースを連携に共有しておきます（`daily_report/slack.py`・`notion.py`）。
+- 会議と発言は数だけを数え、中身は読みません。Slack はユーザートークンをファイルで渡し、`assistant.search.context` で数えます（`search:read` は要りません。呼べる回数が少なく、混んでいると数十分待つことがあります）、Notion は連携のトークンで、会議の記録のデータベースを連携に共有しておきます（`daily_report/slack.py`・`notion.py`）。
 - 分野は、ログの frontmatter の `repo_areas` と、分野の設定ファイル（`AREAS_FILE`。git に入れない）で決めます。隠す分野と、分野のわからない行は、要約や一句のモデルにも渡さず、数だけを載せます。隠す分野は案件の数、分野のわからない行は依頼の件数です（`daily_report/summaries.py`）。
 - 一句で書いてよいこと・書かないことは、決まりのファイル（`HAIKU_RULES_FILE`。git に入れない）に書きます。なければ、名前も仕事の中身も入れない控えめな決まりになります。
 

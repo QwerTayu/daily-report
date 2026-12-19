@@ -20,10 +20,10 @@
                    外から行を取る口。URL の {day} は日付に替える。HEADERS は「ヘッダー名=環境変数名」を , で区切る。
                    答えは {"lines": [...]} の JSON。lines だけを保存し、ほかの欄は保存しない
     TALLY_LABEL    会議と発言の数を、末尾に付ける行のラベル（例: 分野のラベル）。なければ数えない
-    SLACK_USER_TOKEN  Slack のユーザートークン。あれば、前の日の自分の発言を数える（slack.py）
-    NOTION_TOKEN / NOTION_MEETINGS
-                   Notion の連携のトークンと、会議の記録のデータソース（「ID:日付のプロパティ名」を , で区切る）。
-                   あれば、前の日の会議を数える（notion.py）
+    SLACK_TOKEN_FILE  Slack のユーザートークンを書いたファイル。あれば、前の日の自分の発言を数える（slack.py）
+    NOTION_TOKEN / NOTION_MEETINGS / NOTION_USER_ID
+                   Notion の連携のトークンと、会議の記録のデータソース（「ID:日付のプロパティ名:出席者のプロパティ名」を
+                   , で区切る）と、自分のユーザー ID。あれば、前の日に自分が出た会議を数える（notion.py）
 
 置くもの（DATA_REPO/daily-report/<日付>/）:
     haiku.json        {"text", "reading", "motif", "mood", "moment"}（moment は句の元にした一瞬。カードには出さない）
@@ -315,14 +315,15 @@ def tally(env: dict[str, str], day: date, count_slack=slack.count, count_notion=
     parts, problems = [], []
     if env.get("NOTION_TOKEN") and env.get("NOTION_MEETINGS"):
         try:
-            n = count_notion(env["NOTION_TOKEN"], notion.parse_sources(env["NOTION_MEETINGS"]), day)
+            n = count_notion(env["NOTION_TOKEN"], notion.parse_sources(env["NOTION_MEETINGS"]), day,
+                             env.get("NOTION_USER_ID", ""))
             if n:
                 parts.append(f"会議 {n} 件")
         except Exception as e:  # noqa: BLE001
             problems.append(f"会議の数: {e}")
-    if env.get("SLACK_USER_TOKEN"):
+    if env.get("SLACK_TOKEN_FILE"):
         try:
-            n = count_slack(env["SLACK_USER_TOKEN"], day)
+            n = count_slack(env["SLACK_TOKEN_FILE"], day)
             if n:
                 parts.append(f"発言 {n} 件")
         except Exception as e:  # noqa: BLE001
