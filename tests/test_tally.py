@@ -81,7 +81,7 @@ class Tally(unittest.TestCase):
 
     def test_text(self):
         got = nightly.tally(self.ENV, DAY, count_slack=lambda t, d: 34, count_notion=lambda t, s, d, me: 2)
-        self.assertEqual(got, ("会議 2 件・発言 34 件", []))
+        self.assertEqual(got, ("会議\u00a02\u00a0件・発言\u00a034\u00a0件", []))
 
     def test_zero_and_missing_are_left_out(self):
         got = nightly.tally({"SLACK_TOKEN_FILE": "s"}, DAY, count_slack=lambda t, d: 0,
@@ -92,7 +92,7 @@ class Tally(unittest.TestCase):
         def boom(*a):
             raise RuntimeError("だめ")
         text, problems = nightly.tally(self.ENV, DAY, count_slack=lambda t, d: 5, count_notion=boom)
-        self.assertEqual(text, "発言 5 件")
+        self.assertEqual(text, "発言\u00a05\u00a0件")
         self.assertEqual(problems, ["会議の数: だめ"])
 
     def test_attach(self):

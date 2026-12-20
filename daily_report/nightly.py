@@ -309,6 +309,9 @@ def make_summaries(env: dict[str, str], day: date, log_path: Path) -> list[dict]
     return [{"label": s.label, "text": s.text} for s in summaries.build(p, written)]
 
 
+NBSP = "\u00a0"  # 数と「件」の間で折り返さないよう、詰めない空白でつなぐ
+
+
 def tally(env: dict[str, str], day: date, count_slack=slack.count, count_notion=notion.count_meetings
           ) -> tuple[str, list[str]]:
     """会議と発言の数を「会議 2 件・発言 34 件」の形にする。（文, 数えられなかったもの）を返す。0 件のものは書かない。"""
@@ -318,14 +321,14 @@ def tally(env: dict[str, str], day: date, count_slack=slack.count, count_notion=
             n = count_notion(env["NOTION_TOKEN"], notion.parse_sources(env["NOTION_MEETINGS"]), day,
                              env.get("NOTION_USER_ID", ""))
             if n:
-                parts.append(f"会議 {n} 件")
+                parts.append(f"会議{NBSP}{n}{NBSP}件")
         except Exception as e:  # noqa: BLE001
             problems.append(f"会議の数: {e}")
     if env.get("SLACK_TOKEN_FILE"):
         try:
             n = count_slack(env["SLACK_TOKEN_FILE"], day)
             if n:
-                parts.append(f"発言 {n} 件")
+                parts.append(f"発言{NBSP}{n}{NBSP}件")
         except Exception as e:  # noqa: BLE001
             problems.append(f"発言の数: {e}")
     return "・".join(parts), problems
