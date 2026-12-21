@@ -1,5 +1,6 @@
 """daily_report.nightly のうち、外に出ない部分のテスト。データはすべて架空のもの。"""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -92,7 +93,40 @@ class Rules(unittest.TestCase):
             f.write_text("- 名前を入れてよい\n", encoding="utf-8")
             self.assertEqual(nightly.rules({"HAIKU_RULES_FILE": str(f)}), "- 名前を入れてよい")
             self.assertIn("- 名前を入れてよい", nightly.HAIKU_PROMPT.format(
-                day="x", work="", diary="", dream="", retry="", rules=nightly.rules({"HAIKU_RULES_FILE": str(f)})))
+                day="x", work="", diary="", dream="", retry="", previous="",
+                rules=nightly.rules({"HAIKU_RULES_FILE": str(f)})))
+
+
+class PreviousHaiku(unittest.TestCase):
+    """12-19 の忘年会が、12-20 の日記にも入っていて 2 日続けて詠まれた（2026-12-21）。
+    前の日の句と一瞬を頼みに渡し、同じ場面を選ばせないようにする。"""
+
+    def test_reads_previous_day(self):
+        from datetime import date
+        with tempfile.TemporaryDirectory() as td:
+            data = Path(td)
+            d = data / "daily-report" / "2030-01-14"
+            d.mkdir(parents=True)
+            (d / "haiku.json").write_text(json.dumps(
+                {"text": "年忘れ　二十八人　笑い声", "moment": "忘年会に 28 人が集まった夜"}, ensure_ascii=False),
+                encoding="utf-8")
+            got = nightly.previous_haiku(data, date(2030, 1, 15))
+            self.assertIn("年忘れ　二十八人　笑い声", got)
+            self.assertIn("忘年会に 28 人が集まった夜", got)
+            prompt = nightly.HAIKU_PROMPT.format(day="2030-01-15", work="", diary="", dream="", retry="",
+                                                 rules="", previous=got)
+            self.assertIn("前の日の句", prompt)
+            self.assertIn("忘年会に 28 人が集まった夜", prompt)
+
+    def test_missing_or_broken(self):
+        from datetime import date
+        with tempfile.TemporaryDirectory() as td:
+            data = Path(td)
+            self.assertEqual(nightly.previous_haiku(data, date(2030, 1, 15)), "（なし）")
+            d = data / "daily-report" / "2030-01-14"
+            d.mkdir(parents=True)
+            (d / "haiku.json").write_text("{", encoding="utf-8")
+            self.assertEqual(nightly.previous_haiku(data, date(2030, 1, 15)), "（なし）")
 
 
 

@@ -93,6 +93,10 @@ HAIKU_PROMPT = """あなたは、毎朝の日報のカードに載せる一句�
 詠み方:
 - まず日記から、その日にしかない具体的な一瞬を 1 つ選ぶ（食べたもの、見たもの、聞いたこと、言ったこと、体の感じなど）。
   日記がなければ、振り返りの文や作業の記録から選ぶ
+- 日記は書き留めた日ごとに分かれているので、前の日の夜の話が {day} の日記に入っていることがある。
+  {day} 以外の日の出来事だと書いてある項目（「on 前の日の日付」など）は選ばない
+- 下の「前の日の句」が詠んだ場面と同じ場面は選ばない。旅行のように同じ出来事が何日か続くときは、
+  その出来事の中の、{day} にあった別の場面を選んでよい
 - その一瞬を、そのまま句の中心にする。気分や季節の情景でぼかさず、選んだものの名前や動きを言葉に残す
 - 季語は 1 つ入れる。選んだ一瞬に合うものにし、季語のための情景を足さない
 {rules}
@@ -112,7 +116,22 @@ HAIKU_PROMPT = """あなたは、毎朝の日報のカードに載せる一句�
 
 --- その日の振り返り（Claude が書いたもの。抜粋） ---
 {dream}
+
+--- 前の日の句（同じ場面を選ばないため） ---
+{previous}
 """
+
+
+def previous_haiku(data: Path, day: date) -> str:
+    """前の日の haiku.json から、句と選んだ一瞬を 1 行で返す。なければ「（なし）」。"""
+    f = data / "daily-report" / (day - timedelta(days=1)).isoformat() / "haiku.json"
+    try:
+        h = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return "（なし）"
+    if not h.get("text"):
+        return "（なし）"
+    return f"{h['text']}（選んだ一瞬: {h.get('moment') or '不明'}）"
 
 
 DEFAULT_RULES = "- 人の名前、団体や取引先の名前、仕事の具体的な中身は入れない（誰が読んでも困らない言葉にする）"
@@ -168,7 +187,8 @@ def make_haiku(env: dict[str, str], day: date, data: Path) -> dict:
     retry = ""
     for i in range(HAIKU_TRIES):
         prompt = HAIKU_PROMPT.format(day=day, work=work_lines(data / "logs" / f"{day}.md", areas(env)), rules=rules(env),
-                                     diary=diary or "（なし）", dream=dream or "（なし）", retry=retry)
+                                     diary=diary or "（なし）", dream=dream or "（なし）", retry=retry,
+                                     previous=previous_haiku(data, day))
         try:
             h = parse_json(ask_claude(env, prompt, model=env.get("HAIKU_MODEL", "sonnet")))
             ok, counts = haiku_check.check(h.get("reading", ""))
